@@ -15,6 +15,10 @@ use App::Netdisco;
 use App::Netdisco::Web;
 use App::Netdisco::Web::Device;
 use Dancer qw/:syntax :tests/;
+use Dancer::Test;
+use Dancer::Plugin::Ajax;
+
+setting('no_auth' => 1);
 
 # A general mechanism for device tabs that hide when the device has no data
 # for them. The VRFs tab is the first user; Modules and L2/VXLAN domains could
@@ -104,6 +108,40 @@ subtest 'device_tt__render_if__called_with_netdisco_device' => sub {
     ok scalar @seen, 'the template called render_if';
     is $seen[0], $dev, 'with the device';
     is scalar(grep { $_ ne $dev } @seen), 0, 'in every loop';
+};
+
+# The /device route needs a device row, and protected routes need the DBIC
+# auth provider, so the redirect is probed through a route that calls the same
+# helper behind the real tenant forward. It is an ajax route because
+# App::Netdisco::Web ends in a catch-all that would answer anything else
+# first. return_url stands in for what the AuthN hook adds to params().
+ajax '/ajax/xt-redirect-probe' => sub {
+    params->{'return_url'} = '/somewhere';
+    return redirect App::Netdisco::Web::Device::device_details_redirect_path();
+};
+
+# Dancer::Test drops X-Requested-With passed as a header; see xt/57.
+$ENV{HTTP_X_REQUESTED_WITH} = 'XMLHttpRequest';
+
+subtest 'device_details_redirect_path__tenant_url__keeps_only_query_params' => sub {
+    my $response = dancer_response(GET => '/t/netdisco/ajax/xt-redirect-probe',
+      { params => { q => '192.0.2.250', f => 'x', tab => 'vrfs' } });
+    is $response->status, 302, 'redirects';
+    my $location = $response->header('Location');
+    my ($path, $query) = split /\?/, $location, 2;
+    like $path, qr{/t/netdisco/device$}, 'to the tenant device page';
+    is_deeply { map { split /=/, $_, 2 } split /&/, $query },
+      { q => '192.0.2.250', f => 'x', tab => 'details' },
+      'with the request query, tab replaced, and no splat or return_url';
+};
+
+subtest 'device_details_redirect_path__plain_url__keeps_only_query_params' => sub {
+    my $response = dancer_response(GET => '/ajax/xt-redirect-probe',
+      { params => { q => '192.0.2.250', tab => 'vrfs' } });
+    my ($path, $query) = split /\?/, $response->header('Location'), 2;
+    like $path, qr{/device$}, 'to the device page';
+    is_deeply { map { split /=/, $_, 2 } split /&/, $query },
+      { q => '192.0.2.250', tab => 'details' }, 'query only';
 };
 
 done_testing;

@@ -82,6 +82,12 @@ sub tab_redirect_needed {
   return visible_device_tab($requested, $device) ne $requested ? 1 : 0;
 }
 
+# Only the query string is carried over: params() also holds route captures
+# (splat, from the tenant forward) and what hooks add, such as return_url.
+sub device_details_redirect_path {
+  return uri_for('/device', { %{ params('query') }, tab => 'details' })->path_query;
+}
+
 get '/device' => require_login sub {
     my $q = param('q');
     my $devices = schema(vars->{'tenant'})->resultset('Device');
@@ -101,7 +107,7 @@ get '/device' => require_login sub {
     my $first = $dev->first;
 
     if (tab_redirect_needed(params->{'tab'}, $first)) {
-        return redirect uri_for('/device', { %{ params() }, tab => 'details' })->path_query;
+        return redirect device_details_redirect_path();
     }
 
     params->{'tab'} = visible_device_tab(params->{'tab'} || 'details', $first);

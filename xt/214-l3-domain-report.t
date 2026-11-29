@@ -169,15 +169,21 @@ subtest 'sidebar__domains__selectable_by_id_labelled_with_evidence' => sub {
 subtest 'sidebar__ungrouped_request__not_grouped_option_selected_and_sent_as_blank' => sub {
   my $tokens = {};
   {
-    local *Dancer::param = sub { 'blank' };
-    local *App::Netdisco::Web::Plugin::Report::L3Domains::param = sub { 'blank' };
-    $tokens->{l3domain_lkp} = App::Netdisco::Web::Plugin::Report::L3Domains::domain_lookup('blank');
-    $tokens->{l3domain_ungrouped} = App::Netdisco::Web::Plugin::Report::L3Domains::wants_ungrouped('blank') ? 1 : 0;
+    # the hook is the registered one; only the summary query, which needs a
+    # database, is replaced
+    no warnings 'redefine';
+    local *App::Netdisco::Web::Plugin::Report::L3Domains::_summary = sub { () };
+    Dancer::SharedData->request(
+      Dancer::Request->new_for_request(GET => '/report/l3domains', { domain => 'blank' }));
+    $_->($tokens) for @{ Dancer::Factory::Hook->instance->get_hooks_for('before_template_render') };
+    Dancer::SharedData->request(undef);
   }
+  is_deeply $tokens->{l3domain_lkp}, {}, 'the hook set the lookup';
+  is $tokens->{l3domain_ungrouped}, 1, 'and flagged the ungrouped request';
   my ($html, $error) = render_template('sidebar/report/l3domains.tt', {
     report => { tag => 'l3domains' },
-    l3domain_list => [ { id => 7, name => 'red', evidence => 'shared' } ],
     %$tokens,
+    l3domain_list => [ { id => 7, name => 'red', evidence => 'shared' } ],
   });
   is $error, undef, 'renders';
   (my $flat = $html) =~ s/\s+/ /g;

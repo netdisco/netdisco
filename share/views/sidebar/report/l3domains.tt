@@ -1,7 +1,7 @@
 
             <p class="nd_sidebar-title"><em>Members of L3 domains</em></p>
             <div class="clearfix">
-              <select class="nd_side-select nd_colored-input form-select" size="[% l3domain_list.size > 8 ? 8 : l3domain_list.size %]"
+              <select class="nd_side-select nd_colored-input form-select" size="[% l3domain_list.size + 1 > 8 ? 8 : l3domain_list.size + 1 %]"
                 multiple name="domain"
                 rel="tooltip" data-bs-placement="left" data-bs-title="L3 domain">
                 <option value="blank"[% ' selected="selected"' IF l3domain_ungrouped %]>not grouped</option>
