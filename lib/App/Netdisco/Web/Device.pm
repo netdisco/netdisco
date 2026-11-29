@@ -62,6 +62,15 @@ hook 'before_template' => sub {
   cookie('nd_ports-form' => $uri->query(), expires => '365 days');
 };
 
+# A tab whose render_if declines this device has no pane on the page, so a
+# request for it opens Details instead.
+sub visible_device_tab {
+  my ($tag, $device) = @_;
+  my ($tab) = grep { $_->{tag} eq $tag } @{ setting('_device_tabs') || [] };
+  return $tag if $tab and $tab->{render_if}->($device);
+  return $tab ? 'details' : $tag;
+}
+
 get '/device' => require_login sub {
     my $q = param('q');
     my $devices = schema(vars->{'tenant'})->resultset('Device');
@@ -80,7 +89,7 @@ get '/device' => require_login sub {
 
     my $first = $dev->first;
 
-    params->{'tab'} ||= 'details';
+    params->{'tab'} = visible_device_tab(params->{'tab'} || 'details', $first);
     template 'device', {
       netdisco_device => $first,
       display_name => device_display_name($first),

@@ -1,0 +1,93 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+
+use Test::More 0.88;
+use lib 'xt/lib';
+use Test::Netdisco::Snapshot 'render_template';
+
+BEGIN {
+    $ENV{DANCER_ENVIRONMENT} = 'testing';
+}
+
+use App::Netdisco;
+use App::Netdisco::Web;
+use App::Netdisco::Web::Device;
+use Dancer qw/:syntax :tests/;
+
+# A general mechanism for device tabs that hide when the device has no data
+# for them. The VRFs tab is the first user; Modules and L2/VXLAN domains could
+# be later ones. A tab's render_if is called with the device row, and the
+# /device route sends a request for a hidden tab to Details, because a hidden
+# tab has no pane for the page to open.
+#
+# render_if(undef) must be true. A site-local device.tt copied before this
+# change calls tab.render_if with no argument, and a tab that hid itself on
+# that call would vanish from the page.
+
+my $dev = bless {}, 'Fake::Device';
+
+sub set_tabs { setting('_device_tabs' => [ @_ ]) }
+
+subtest 'visible_device_tab__hidden_tab__returns_details' => sub {
+    set_tabs({ tag => 'vrfs', render_if => sub { 0 } });
+    is App::Netdisco::Web::Device::visible_device_tab('vrfs', $dev),
+      'details', 'a tab with nothing to show opens Details';
+};
+
+subtest 'visible_device_tab__shown_tab__returns_it' => sub {
+    set_tabs({ tag => 'vrfs', render_if => sub { 1 } });
+    is App::Netdisco::Web::Device::visible_device_tab('vrfs', $dev),
+      'vrfs', 'a tab with data opens as asked';
+};
+
+subtest 'visible_device_tab__unknown_tag__returns_it_unchanged' => sub {
+    set_tabs({ tag => 'vrfs', render_if => sub { 0 } });
+    is App::Netdisco::Web::Device::visible_device_tab('nosuch', $dev),
+      'nosuch', 'a tag no tab registered is left to the existing handling';
+};
+
+subtest 'visible_device_tab__render_if_gets_the_device' => sub {
+    my @seen;
+    set_tabs({ tag => 'vrfs', render_if => sub { push @seen, $_[0]; 1 } });
+    App::Netdisco::Web::Device::visible_device_tab('vrfs', $dev);
+    is scalar @seen, 1, 'called once';
+    is $seen[0], $dev, 'with the device row passed in';
+};
+
+subtest 'device_tt__hidden_tab__no_form_link_or_pane' => sub {
+    my ($out, $err) = render_template('device.tt', {
+      settings => { _device_tabs => [
+        { tag => 'vrfs', label => 'VRFs', render_if => sub { 0 } },
+        { tag => 'details', label => 'Details', render_if => sub { 1 } },
+      ] },
+      netdisco_device => $dev,
+      params => { tab => 'details' },
+      uri_for => sub { $_[0] },
+    });
+    is $err, undef, 'renders';
+    unlike $out, qr/vrfs_form/, 'no sidebar form for the hidden tab';
+    unlike $out, qr/vrfs_link/, 'no tab link';
+    unlike $out, qr/vrfs_pane/, 'no pane';
+    like $out, qr/details_pane/, 'the shown tab keeps its pane';
+};
+
+subtest 'device_tt__render_if__called_with_netdisco_device' => sub {
+    my @seen;
+    my ($out, $err) = render_template('device.tt', {
+      settings => { _device_tabs => [
+        { tag => 'details', label => 'Details',
+          render_if => sub { push @seen, $_[0]; 1 } },
+      ] },
+      netdisco_device => $dev,
+      params => { tab => 'details' },
+      uri_for => sub { $_[0] },
+    });
+    is $err, undef, 'renders';
+    ok scalar @seen, 'the template called render_if';
+    is $seen[0], $dev, 'with the device';
+    is scalar(grep { $_ ne $dev } @seen), 0, 'in every loop';
+};
+
+done_testing;
