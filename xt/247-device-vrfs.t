@@ -19,7 +19,8 @@ use App::Netdisco;
 use Dancer ':syntax';
 use App::Netdisco::Web::Plugin::Report::L3Domains;
 use App::Netdisco::Web::Plugin::Device::Vrfs;
-use App::Netdisco::Util::L3Domain qw/mark_named_vrf label_rows_by_domain device_vrf_search attach_vrf_domains/;
+use App::Netdisco::Util::L3Domain qw/mark_named_vrf label_rows_by_domain device_vrf_search attach_vrf_domains
+  attach_domain_labels/;
 use YAML::XS ();
 use lib 'xt/lib';
 use Test::Netdisco::Snapshot qw/render_template/;
@@ -36,7 +37,7 @@ sub json_block {
 my @rows = (
   { vrf => 'default', kind => undef, domain_id => undef, domain => undef, named_vrf => 0,
     rd => undef, rt_import => [], rt_export => [], l3_isid => undef },
-  { vrf => 'RED', kind => 'vrf', domain_id => 3, domain => 'RED (#3)', named_vrf => 1,
+  { vrf => 'RED', kind => 'vrf', domain_id => 3, domain => 'RED (I-SID 30001)', named_vrf => 1,
     rd => '65000:1', rt_import => ['65000:1', '65000:2'], rt_export => ['65000:1'], l3_isid => 30001 },
 );
 
@@ -52,7 +53,7 @@ subtest 'device_vrf_search__ip__filters_by_device_and_keeps_report_columns' => s
 subtest 'mark_named_vrf__default_row__unflagged_and_domain_cleared' => sub {
   my $input = [
     { vrf => '', domain_id => undef, domain => 'not grouped' },
-    { vrf => 'RED', domain_id => 3, domain => 'RED (#3)' },
+    { vrf => 'RED', domain_id => 3, domain => 'RED (I-SID 30001)' },
   ];
   my $marked = mark_named_vrf($input);
   is $marked->[0]{named_vrf}, 0, 'default table unflagged';
@@ -60,7 +61,7 @@ subtest 'mark_named_vrf__default_row__unflagged_and_domain_cleared' => sub {
   is $marked->[0]{domain_id}, undef, 'and its id';
   is $marked->[0]{vrf}, '', 'vrf not relabeled';
   is $marked->[1]{named_vrf}, 1, 'named VRF flagged';
-  is $marked->[1]{domain}, 'RED (#3)', 'domain kept';
+  is $marked->[1]{domain}, 'RED (I-SID 30001)', 'domain kept';
   is $marked->[1]{domain_id}, 3, 'id kept';
   is $input->[0]{domain}, 'not grouped', 'the input is not modified';
   ok !exists $input->[1]{named_vrf}, 'not even a named row';
@@ -128,7 +129,7 @@ subtest 'template__rows__json_block_and_renderers' => sub {
   is $render{$_}, 'escape', "$_ is text" for qw/vrf kind rd/;
   like $html, qr{"report_l3domains":\s*"/report/l3domains"}, 'report url';
   my @headers = $html =~ m{<th>(.*?)</th>}g;
-  is_deeply \@headers, ['VRF', 'Kind', 'Domain', 'RD', 'Import RTs', 'Export RTs'], 'headers';
+  is_deeply \@headers, ['VRF', 'Kind', 'L3 Domain (grouping)', 'RD', 'Import RTs', 'Export RTs'], 'headers';
   unlike $html, qr{<tbody>}, 'no server-rendered rows';
 };
 
@@ -163,7 +164,25 @@ subtest 'csv__rows__every_column_with_default_label' => sub {
   is $error, undef, 'renders';
   like $csv, qr/^VRF,Kind,Domain,RD,"Import RTs","Export RTs",I-SID$/m, 'header';
   like $csv, qr/^default,,,,,,$/m, 'default table: label, blank domain';
-  like $csv, qr/^RED,vrf,"RED \(#3\)",65000:1,"65000:1, 65000:2",65000:1,30001$/m, 'named row';
+  like $csv, qr/^RED,vrf,"RED \(I-SID 30001\)",65000:1,"65000:1, 65000:2",65000:1,30001$/m, 'named row';
+};
+
+# the route labels before marking, so the default table stays blank instead of
+# reading "not grouped"
+subtest 'route_rows__labels_then_mark__default_blank_named_labeled_markup_escaped' => sub {
+  my $hostile = '<b>x</b>';
+  my $labels = { 3 => "$hostile (same name)" };
+  my $shaped = label_rows_by_domain( mark_named_vrf( attach_domain_labels(
+    [ { vrf => '', domain_id => undef }, { vrf => 'RED', domain_id => 3 }, { vrf => 'BLUE', domain_id => undef } ],
+    $labels ) ), 1 );
+  is $shaped->[0]{domain}, undef, 'default row blank';
+  is $shaped->[0]{domain_id}, undef, 'and unlinked';
+  is $shaped->[1]{domain}, "$hostile (same name)", 'named row carries its label';
+  is $shaped->[2]{domain}, 'not grouped', 'a named VRF in no domain';
+  my ($html, $error) = vrfs_html(results => to_json($shaped), has_isid => 0);
+  is $error, undef, 'renders';
+  like $html, qr/\\u003cb>x|\x{5c}u003cb>x/, 'markup in a label is escaped in the JSON block';
+  unlike $html, qr{<b>x</b>}, 'no raw markup';
 };
 
 subtest 'route_rows__marked_and_labeled__match_template_input' => sub {

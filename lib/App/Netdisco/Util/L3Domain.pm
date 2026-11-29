@@ -8,6 +8,7 @@ use Dancer::Plugin::DBIC 'schema';
 use App::Netdisco::Util::Permission 'acl_matches_only';
 use NetAddr::IP::Lite;
 use Scalar::Util 'blessed';
+use List::Util 'min';
 
 use base 'Exporter';
 our @EXPORT = ();
@@ -25,6 +26,10 @@ our @EXPORT_OK = qw/
   vrf_attrs
   device_vrf_search
   row_l3_domain
+  l3_domain_label
+  l3_domain_labels
+  l3_domain_label_attrs
+  attach_domain_labels
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -814,8 +819,10 @@ sub attach_vrf_domains {
 =head2 vrf_attrs( \@order_by )
 
 Returns the C<search> attributes (join, select, C<as> and the given order) that
-list C<device_vrf> rows with their device and L3 domain. The L3 Domains report
-and the device VRFs tab share this select and differ only in filter and order.
+list C<device_vrf> rows with their device and L3 domain id. The domain label is
+not selected: C<l3_domain_labels> looks up every label in one query and
+C<attach_domain_labels> adds it to the rows. The L3 Domains report and the
+device VRFs tab share this select and differ only in filter and order.
 
 =cut
 
@@ -825,11 +832,10 @@ sub vrf_attrs {
     join   => [ 'device', { l3_member => 'domain' } ],
     select => [
       \q{host(me.ip)}, 'device.dns', 'device.name', 'me.vrf', 'me.kind', 'l3_member.domain_id',
-      \q{CASE WHEN domain.id IS NULL THEN 'not grouped' ELSE domain.name || ' (#' || domain.id || ')' END},
       \q{CASE WHEN l3_member.source = 'manual' THEN 'set by vrf_domains' ELSE l3_member.reason END},
       'me.rd', 'me.rt_import', 'me.rt_export', 'me.l3_isid',
     ],
-    as       => [qw/ ip dns device_name vrf kind domain_id domain grouped_by rd rt_import rt_export l3_isid /],
+    as       => [qw/ ip dns device_name vrf kind domain_id grouped_by rd rt_import rt_export l3_isid /],
     order_by => $order_by,
   };
 }
@@ -868,6 +874,114 @@ sub row_l3_domain {
       undef, $router, $row->get_column('vrf'));
   });
   return $found ? { id => $found->{id}, name => $found->{name} } : undef;
+}
+
+=head2 l3_domain_label( $name, $key, $reason )
+
+Returns C<E<lt>nameE<gt> (E<lt>groupingE<gt>)> for a domain, where the grouping
+says why its VRFs share it: C<set by vrf_domains>, C<I-SID E<lt>nE<gt>>,
+C<same name>, or C<route targets E<lt>listE<gt>>. The route-target text names
+import and export separately when they differ or when only one side is set. A
+domain with an unknown or missing C<$key> is its name alone. An unparsable or
+missing route-target C<$reason> gives a bare C<route targets>. Pure, no
+database.
+
+=cut
+
+sub l3_domain_label {
+  my ($name, $key, $reason) = @_;
+  $name //= '';
+  my $grouping = _l3_domain_grouping($key, $reason);
+  return (defined $grouping ? "$name ($grouping)" : $name);
+}
+
+sub _l3_domain_grouping {
+  my ($key, $reason) = @_;
+  return undef unless defined $key;
+  return 'set by vrf_domains' if $key =~ /^manual:/;
+  return "I-SID $1" if $key =~ /^isid:(.+)$/;
+  return 'same name' if $key =~ /^name:/;
+  return _route_target_grouping($reason) if $key =~ /^rt:/;
+  return undef;
+}
+
+# A long key is a digest, so the reason is the only full copy of the sets.
+sub _route_target_grouping {
+  my $reason = shift;
+  my ($imports, $exports) = ($reason // '') =~ /^same route targets import (\S*) export (\S*)$/
+    or return 'route targets';
+  my @import = split /,/, $imports;
+  my @export = split /,/, $exports;
+  return 'route targets' unless @import or @export;
+  return 'route targets ' . _route_target_list(@import) if "@import" eq "@export";
+  return 'route targets import ' . _route_target_list(@import) unless @export;
+  return 'route targets export ' . _route_target_list(@export) unless @import;
+  return 'route targets import ' . _route_target_list(@import)
+    . ' export ' . _route_target_list(@export);
+}
+
+sub _route_target_list {
+  my @targets = @_;
+  my $listed = join ', ', @targets[0 .. min(2, $#targets)];
+  my $more = @targets - 3;
+  return ($more > 0 ? "$listed +$more more" : $listed);
+}
+
+=head2 l3_domain_label_attrs()
+
+Returns the search attributes (C<join>, C<select>, C<as>, C<group_by>) that
+fetch what C<l3_domain_label> needs for each domain: id, name, key and one
+member reason. The L3 Domains sidebar and C<l3_domain_labels> both use it, so
+a domain reads the same in both. The caller adds C<having> or C<order_by>.
+
+=cut
+
+sub l3_domain_label_attrs {
+  return {
+    join     => 'members',
+    select   => [ 'me.id', 'me.name', 'me.inferred_name', \q{min(members.reason)} ],
+    as       => [qw/ id name inferred_name reason /],
+    group_by => [qw/ me.id me.name me.inferred_name /],
+  };
+}
+
+=head2 l3_domain_labels( $schema, \@ids )
+
+Returns a hashref of domain id to label (see C<l3_domain_label>) for every
+domain except the default table (id 0), in one query. A domain with no members
+still gets a label, from its key alone: a route-target domain then reads
+C<(route targets)> with no list.
+
+The optional C<\@ids> restricts the query to those domain ids. An empty array
+returns an empty hashref without querying.
+
+=cut
+
+sub l3_domain_labels {
+  my ($schema, $ids) = @_;
+  return {} if defined $ids and not @$ids;
+  my $where = { 'me.id' => { '!=' => 0 } };
+  $where = { 'me.id' => { -in => $ids } } if defined $ids;
+  my @rows = $schema->resultset('L3Domain')
+    ->search( $where, l3_domain_label_attrs() )->hri->all;
+  return { map { $_->{id} => l3_domain_label(@$_{qw/name inferred_name reason/}) } @rows };
+}
+
+=head2 attach_domain_labels( \@rows, \%labels )
+
+Returns copies of the rows with C<domain> set to the label for each row's
+C<domain_id>, or C<not grouped> when it is undef or absent from the map. No
+other key is added. Call it before C<mark_named_vrf>, which blanks the default
+table's C<domain>.
+
+=cut
+
+sub attach_domain_labels {
+  my ($rows, $labels) = @_;
+  return [ map {
+    my $id = $_->{domain_id};
+    +{ %$_, domain => (defined $id ? $labels->{$id} : undef) // 'not grouped' };
+  } @$rows ];
 }
 
 1;

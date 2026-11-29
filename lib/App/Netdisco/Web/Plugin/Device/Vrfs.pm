@@ -8,7 +8,8 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
-use App::Netdisco::Util::L3Domain qw/label_rows_by_domain mark_named_vrf device_vrf_search/;
+use App::Netdisco::Util::L3Domain qw/label_rows_by_domain mark_named_vrf device_vrf_search
+  l3_domain_labels attach_domain_labels/;
 
 # render_if is called with the device row; it must return true for undef
 # because a site-local device.tt copied before render_if received the device
@@ -35,7 +36,12 @@ get '/ajax/content/device/vrfs' => require_login sub {
 
     return unless scalar @found;
 
-    my $results = label_rows_by_domain( mark_named_vrf( \@found ), 1 );
+    # labels first: mark_named_vrf blanks the default table's domain, which
+    # would otherwise read "not grouped"
+    my %ids = map { $_->{domain_id} => 1 } grep { defined $_->{domain_id} } @found;
+    my $labeled = attach_domain_labels( \@found,
+      l3_domain_labels( schema(vars->{'tenant'}), [ sort { $a <=> $b } keys %ids ] ) );
+    my $results = label_rows_by_domain( mark_named_vrf($labeled), 1 );
 
     if (request->is_ajax) {
       template 'ajax/device/vrfs.tt', {

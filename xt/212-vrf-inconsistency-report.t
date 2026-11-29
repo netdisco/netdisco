@@ -82,7 +82,7 @@ subtest 'virtual__linked_one_subnet__pair_reported_once' => sub {
 
 my @rows = (
   { finding => 'different names', domain => 'RED', vrfs => ['RED', 'Red'], devices => 2, detail => 'domain holds RED, Red',
-    domain_ids => [11], domains => 'RED (#11)' },
+    domain_ids => [11], domains => 'RED (same name)' },
   { finding => 'shared RD', domain => 'BLUE', vrfs => ['BLUE', 'GREEN'], devices => 2, detail => 'RD 65000:1' },
 );
 
@@ -99,12 +99,13 @@ subtest 'templates__results_empty_and_filled__render' => sub {
     my ($html, $error) = report_html(@$results);
     is $error, undef, "html renders ($label)";
     like $html, qr/VRF Naming|<th>Finding<\/th>/, 'has the Finding column';
+    like $html, qr/<th>L3 Domains \(grouping\)<\/th>/, 'domains header' if $label eq 'filled';
     like $html, qr/RED/, 'carries the rows' if $label eq 'filled';
 
     my ($csv, $csv_error) = render_template('ajax/report/vrfinconsistency_csv.tt', { results => $results, headings => [] });
     is $csv_error, undef, "csv renders ($label)";
     like $csv, qr/^Finding,Domains,VRFs,Devices,Detail/, 'csv header';
-    like $csv, qr/^"different names","RED \(#11\)","RED,Red",2,"domain holds RED, Red"$/m, 'csv names every domain with its id'
+    like $csv, qr/^"different names","RED \(same name\)","RED,Red",2,"domain holds RED, Red"$/m, 'csv names every domain by label'
       if $label eq 'filled';
   }
 };
@@ -159,7 +160,7 @@ subtest 'virtual__linked_subnet_in_two_vrfs_on_a_side__not_paired' => sub {
 # domain names repeat, so a finding links to the L3 Domains report by id, with
 # every domain it involves; that report lists each device and VRF, so the
 # finding itself carries no per-device columns
-subtest 'virtual__every_branch__domain_ids_and_names' => sub {
+subtest 'virtual__every_branch__domain_ids_only_no_sql_label' => sub {
   my %expect = (
     'different names'    => qr/ARRAY\[d\.id\] AS domain_ids/,
     'similar names'      => qr/array_agg\(DISTINCT m\.domain_id ORDER BY m\.domain_id\) AS domain_ids/,
@@ -169,14 +170,15 @@ subtest 'virtual__every_branch__domain_ids_and_names' => sub {
   foreach my $branch (@branches) {
     my ($finding) = $branch =~ /'([^']+)' AS finding/;
     like $branch, $expect{$finding}, "$finding domain_ids";
-    like $branch, qr/string_agg\(x\.name \|\| ' \(#' \|\| x\.id \|\| '\)', ', ' ORDER BY x\.id\) FROM l3_domain x WHERE x\.id = ANY\(.+?\)\) AS domains/,
-      "$finding names its domains with their ids, in id order";
+    unlike $branch, qr/\(#/, "$finding builds no label in SQL";
+    unlike $branch, qr/AS domains\b/, "$finding leaves labels to the route";
     unlike $branch, qr/lo_dns|hi_name|::text AS subnet\b/, "$finding has no per-device columns";
   }
   my ($linked) = grep { /'linked, one subnet'/ } @branches;
   like $linked, qr/CASE WHEN l\.a_ip < l\.b_ip THEN l\.b_domain ELSE l\.a_domain END AS hi_domain/, 'the high side keeps its domain';
   my $source = App::Netdisco::DB::Result::Virtual::VrfInconsistency->result_source_instance;
-  ok $source->has_column($_), "$_ is a column" for qw/domain_ids domains/;
+  ok $source->has_column('domain_ids'), 'domain_ids is a column';
+  ok !$source->has_column('domains'), 'domains is built by the route';
   ok !$source->has_column($_), "$_ is gone" for qw/subnet lo_ip hi_ip lo_dns lo_name hi_dns hi_name/;
 };
 
@@ -193,7 +195,7 @@ sub table_columns {
 }
 
 subtest 'template__findings__json_block_and_renderers' => sub {
-  my ($html, $error) = report_html({ %{ $rows[0] }, domain_ids => [11, 14], domains => 'RED, Red' });
+  my ($html, $error) = report_html({ %{ $rows[0] }, domain_ids => [11, 14], domains => 'RED (same name), Red (same name)' });
   is $error, undef, 'renders';
   is from_json(json_block($html))->[0]{domain_ids}[1], 14, 'rows travel as JSON';
   my @cols = table_columns($html);
@@ -205,6 +207,25 @@ subtest 'template__findings__json_block_and_renderers' => sub {
   is $render{detail}, 'escape', 'detail is text';
   like $html, qr{"report_l3domains":\s*"/report/l3domains"}, 'url for the link';
   unlike $html, qr{<tbody>}, 'no server-rendered rows';
+};
+
+subtest 'label_inconsistency_rows__ids_in_order__joins_labels' => sub {
+  my %labels = (11 => 'RED (same name)', 12 => 'Red (same name)');
+  my $row = { finding => 'similar names', domain => 'RED', vrfs => ['RED', 'Red'], devices => 2,
+    detail => 'case or punctuation', domain_ids => [11, 12] };
+  my $out = App::Netdisco::Web::Plugin::Report::VrfInconsistency::label_inconsistency_rows([$row], \%labels);
+  is $out->[0]{domains}, 'RED (same name), Red (same name)', 'labels joined in id order';
+  is_deeply [sort keys %{ $out->[0] }], [sort 'domains', keys %$row], 'no other key added';
+  is_deeply $out->[0]{domain_ids}, [11, 12], 'domain_ids kept';
+  ok !exists $row->{domains}, 'input row not modified';
+
+  $out = App::Netdisco::Web::Plugin::Report::VrfInconsistency::label_inconsistency_rows(
+    [{ %$row, domain_ids => [11, 99, 12] }], \%labels);
+  is $out->[0]{domains}, 'RED (same name), Red (same name)', 'an id with no label is skipped';
+
+  $out = App::Netdisco::Web::Plugin::Report::VrfInconsistency::label_inconsistency_rows(
+    [{ %$row, domain_ids => undef }], \%labels);
+  is $out->[0]{domains}, undef, 'no ids gives undef, as the SQL string_agg did';
 };
 
 done_testing;
