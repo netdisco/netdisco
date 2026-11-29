@@ -166,4 +166,19 @@ subtest 'tab_plugin__loaded_alone__does_not_load_the_report_plugin' => sub {
   is system($^X, '-Ilib', '-e', $code), 0, 'report plugin not in %INC';
 };
 
+subtest 'api__vrfs__swagger_path_documented' => sub {
+  require App::Netdisco::Web::API::Objects;
+  my $path = Dancer::Plugin::Swagger->instance->doc->{paths}{'/api/v1/object/device/{ip}/vrfs'};
+  ok $path && $path->{get}, 'GET /object/device/{ip}/vrfs is documented';
+};
+
+subtest 'device_vrf_to_json__default_row__raw_vrf_and_domain_zero' => sub {
+  require App::Netdisco::DB;
+  my $schema = App::Netdisco::DB->clone;
+  my $row = $schema->resultset('DeviceVrf')->new_result({ ip => '192.0.2.1', vrf => '' });
+  my $json = $row->TO_JSON;
+  is $json->{vrf}, '', 'the raw empty vrf is kept';
+  is_deeply $json->{l3_domain}, { id => 0, name => '' }, 'default table is domain 0';
+};
+
 done_testing;

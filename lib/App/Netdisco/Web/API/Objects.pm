@@ -112,7 +112,7 @@ swagger_path {
   return to_json $data;
 };
 
-foreach my $rel (qw/device_ips vlans ports modules port_vlans wireless_ports ssids powered_ports/) {
+foreach my $rel (qw/device_ips vlans ports modules port_vlans wireless_ports ssids powered_ports vrfs/) {
     swagger_path {
       tags => ['Objects'],
       path => (setting('api_base') || '')."/object/device/{ip}/$rel",
