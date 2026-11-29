@@ -67,8 +67,19 @@ hook 'before_template' => sub {
 sub visible_device_tab {
   my ($tag, $device) = @_;
   my ($tab) = grep { $_->{tag} eq $tag } @{ setting('_device_tabs') || [] };
-  return $tag if $tab and $tab->{render_if}->($device);
-  return $tab ? 'details' : $tag;
+  return $tag unless $tab;
+  my $render_if = $tab->{render_if};
+  my $shown = (ref $render_if eq 'CODE') ? $render_if->($device) : $render_if;
+  return $shown ? $tag : 'details';
+}
+
+# An explicit request for a hidden tab is redirected, not rewritten in place:
+# a rewrite makes htmx push a history entry whose Back target is the hidden
+# tab's own URL, which reloads into the same rewrite.
+sub tab_redirect_needed {
+  my ($requested, $device) = @_;
+  return 0 unless defined $requested and length $requested;
+  return visible_device_tab($requested, $device) ne $requested ? 1 : 0;
 }
 
 get '/device' => require_login sub {
@@ -88,6 +99,10 @@ get '/device' => require_login sub {
     }
 
     my $first = $dev->first;
+
+    if (tab_redirect_needed(params->{'tab'}, $first)) {
+        return redirect uri_for('/device', { %{ params() }, tab => 'details' })->path_query;
+    }
 
     params->{'tab'} = visible_device_tab(params->{'tab'} || 'details', $first);
     template 'device', {

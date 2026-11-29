@@ -53,6 +53,7 @@ hook 'before_template' => sub {
     return unless request->path eq $page or index(request->path, $content) == 0;
 
     $tokens->{l3domain_lkp} = domain_lookup( param('domain') );
+    $tokens->{l3domain_ungrouped} = wants_ungrouped( param('domain') ) ? 1 : 0;
     $tokens->{l3domain_list} = [ _summary() ] if request->path eq $page;
 };
 

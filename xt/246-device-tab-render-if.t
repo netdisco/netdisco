@@ -56,6 +56,22 @@ subtest 'visible_device_tab__render_if_gets_the_device' => sub {
     is $seen[0], $dev, 'with the device row passed in';
 };
 
+subtest 'visible_device_tab__scalar_render_if__does_not_die' => sub {
+    set_tabs({ tag => 'vrfs', render_if => 1 }, { tag => 'mods', render_if => 0 });
+    is App::Netdisco::Web::Device::visible_device_tab('vrfs', $dev), 'vrfs', 'a true scalar shows the tab';
+    is App::Netdisco::Web::Device::visible_device_tab('mods', $dev), 'details', 'a false scalar hides it';
+};
+
+subtest 'tab_redirect_needed__requested_tab__only_when_explicit_and_hidden' => sub {
+    set_tabs({ tag => 'vrfs', render_if => sub { 0 } }, { tag => 'details', render_if => sub { 1 } });
+    my $needed = \&App::Netdisco::Web::Device::tab_redirect_needed;
+    ok $needed->('vrfs', $dev), 'an explicit hidden tab redirects';
+    ok !$needed->(undef, $dev), 'no tab defaults to Details without a redirect';
+    ok !$needed->('', $dev), 'an empty tab likewise';
+    ok !$needed->('details', $dev), 'a shown tab does not redirect';
+    ok !$needed->('nosuch', $dev), 'an unknown tab is left to the existing handling';
+};
+
 subtest 'device_tt__hidden_tab__no_form_link_or_pane' => sub {
     my ($out, $err) = render_template('device.tt', {
       settings => { _device_tabs => [

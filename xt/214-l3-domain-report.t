@@ -166,6 +166,29 @@ subtest 'sidebar__domains__selectable_by_id_labelled_with_evidence' => sub {
   unlike $flat, qr{<b>x</b>}, 'no raw markup';
 };
 
+subtest 'sidebar__ungrouped_request__not_grouped_option_selected_and_sent_as_blank' => sub {
+  my $tokens = {};
+  {
+    local *Dancer::param = sub { 'blank' };
+    local *App::Netdisco::Web::Plugin::Report::L3Domains::param = sub { 'blank' };
+    $tokens->{l3domain_lkp} = App::Netdisco::Web::Plugin::Report::L3Domains::domain_lookup('blank');
+    $tokens->{l3domain_ungrouped} = App::Netdisco::Web::Plugin::Report::L3Domains::wants_ungrouped('blank') ? 1 : 0;
+  }
+  my ($html, $error) = render_template('sidebar/report/l3domains.tt', {
+    report => { tag => 'l3domains' },
+    l3domain_list => [ { id => 7, name => 'red', evidence => 'shared' } ],
+    %$tokens,
+  });
+  is $error, undef, 'renders';
+  (my $flat = $html) =~ s/\s+/ /g;
+  like $flat, qr{<option value="blank" selected="selected">not grouped</option>}, 'selected, so the form sends domain=blank';
+  like $flat, qr{<option value="7">red}, 'domains stay unselected';
+  ($html) = render_template('sidebar/report/l3domains.tt', {
+    report => { tag => 'l3domains' }, l3domain_list => [], l3domain_lkp => {},
+  });
+  like $html, qr{<option value="blank">not grouped}, 'offered but not selected otherwise';
+};
+
 subtest 'domain_lookup__param__selected_ids' => sub {
   my $lkp = \&App::Netdisco::Web::Plugin::Report::L3Domains::domain_lookup;
   is_deeply $lkp->('7,16'), { 7 => 1, 16 => 1 }, 'from a comma list';

@@ -391,7 +391,7 @@ my @FILE_RULES = (
     requires => qr/render_if\(netdisco_device\)/,
     advice   => 'this copy calls render_if without the device, so a tab that '
               . 'hides itself when the device has nothing to show (VRFs) '
-              . 'always appears, and opens empty. Copy the three '
+              . 'appears for every device. Copy the three '
               . '[% NEXT UNLESS tab.render_if(netdisco_device) %] lines from '
               . 'the shipped device.tt.',
   },

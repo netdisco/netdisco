@@ -10,13 +10,17 @@ use Dancer::Plugin::Auth::Extensible;
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::L3Domain qw/label_rows_by_domain mark_named_vrf device_vrf_search/;
 
-# the default table alone is not worth a tab, and an undef device (a template
-# copied before render_if existed) must keep the tab visible
+# render_if is called with the device row; it must return true for undef
+# because a site-local device.tt copied before render_if received the device
+# calls it with no argument. The device page asks up to four times, so the
+# answer is kept for the request.
 register_device_tab({
   tag => 'vrfs', label => 'VRFs', provides_csv => 1,
   render_if => sub {
     my $device = shift or return 1;
-    return $device->vrfs->search({ vrf => { '!=' => '' } })->count ? 1 : 0;
+    my $cache = var('vrfs_tab_shown') || var('vrfs_tab_shown' => {});
+    my $key = $device->ip;
+    return $cache->{$key} //= $device->vrfs->search({ vrf => { '!=' => '' } })->count ? 1 : 0;
   },
 });
 

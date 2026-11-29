@@ -19,7 +19,7 @@ use App::Netdisco;
 use Dancer ':syntax';
 use App::Netdisco::Web::Plugin::Report::L3Domains;
 use App::Netdisco::Web::Plugin::Device::Vrfs;
-use App::Netdisco::Util::L3Domain qw/mark_named_vrf label_rows_by_domain device_vrf_search attach_vrf_domains results_span_domains/;
+use App::Netdisco::Util::L3Domain qw/mark_named_vrf label_rows_by_domain device_vrf_search attach_vrf_domains/;
 use YAML::XS ();
 use lib 'xt/lib';
 use Test::Netdisco::Snapshot qw/render_template/;
@@ -68,10 +68,11 @@ subtest 'mark_named_vrf__default_row__unflagged_and_domain_cleared' => sub {
 
 {
   package Fake::Vrfs;
-  sub search { my ($self, $cond) = @_; $$self{cond} = $cond; return $self }
+  sub search { my ($self, $cond) = @_; $$self{cond} = $cond; $$self{searches}++; return $self }
   sub count { return $_[0]{count} }
   package Fake::Device;
-  sub new { my ($class, $count) = @_; return bless { vrfs => bless({ count => $count }, 'Fake::Vrfs') }, $class }
+  sub new { my ($class, $count, $ip) = @_; return bless { ip => $ip, vrfs => bless({ count => $count }, 'Fake::Vrfs') }, $class }
+  sub ip { return $_[0]{ip} }
   sub vrfs { return $_[0]{vrfs} }
 }
 
@@ -83,15 +84,24 @@ subtest 'render_if__no_device__true' => sub {
 };
 
 subtest 'render_if__device_with_only_default__false' => sub {
-  my $device = Fake::Device->new(0);
+  my $device = Fake::Device->new(0, '192.0.2.10');
   ok !$tab->{render_if}->($device), 'hidden';
   is_deeply $device->vrfs->{cond}, { vrf => { '!=' => '' } }, 'by asking for a named VRF';
 };
 
 subtest 'render_if__device_with_named_vrf__true' => sub {
-  my $device = Fake::Device->new(1);
+  my $device = Fake::Device->new(1, '192.0.2.11');
   ok $tab->{render_if}->($device), 'shown';
   is_deeply $device->vrfs->{cond}, { vrf => { '!=' => '' } }, 'by asking for a named VRF';
+};
+
+subtest 'render_if__repeated_calls__one_query_per_device' => sub {
+  my $device = Fake::Device->new(1, '192.0.2.12');
+  ok $tab->{render_if}->($device) for 1 .. 4;
+  is $device->vrfs->{searches}, 1, 'four calls, one query';
+  my $other = Fake::Device->new(0, '192.0.2.13');
+  ok !$tab->{render_if}->($other), 'another device is asked separately';
+  is $other->vrfs->{searches}, 1, 'with its own query';
 };
 
 subtest 'tab__registered_after_vlans' => sub {
@@ -120,6 +130,12 @@ subtest 'template__rows__json_block_and_renderers' => sub {
   my @headers = $html =~ m{<th>(.*?)</th>}g;
   is_deeply \@headers, ['VRF', 'Kind', 'Domain', 'RD', 'Import RTs', 'Export RTs'], 'headers';
   unlike $html, qr{<tbody>}, 'no server-rendered rows';
+};
+
+subtest 'template__table__own_id_not_the_vlans_one' => sub {
+  my ($html) = vrfs_html(results => to_json(\@rows), has_isid => 0);
+  like $html, qr{<table id="dvrf-data-table"}, 'own table id';
+  unlike $html, qr{id="data-table"}, 'not the shared one';
 };
 
 subtest 'template__has_isid__adds_isid_column_and_header' => sub {
