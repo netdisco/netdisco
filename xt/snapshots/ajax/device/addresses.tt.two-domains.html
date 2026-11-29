@@ -4,13 +4,14 @@
   data-nd-data="#nd-results-device-addresses"
   data-nd-urls='{
   "device_ports": "",
+  "report_l3domains": "",
   "search_device": ""
 }'
   data-nd-table='{
   "deferRender": true,
   "columns": [
     {"data":"alias","render":"escape"},
-    {"data":"vrf","render":"escape"},
+    {"data":"vrf","render":{"name":"reportLink","report":"report_l3domains","param":"domain","key":"domain_id","show":"vrf","onlyIf":"named_vrf"}},
     {"data":"dns","render":"escape"},
     {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data"}},
     {"data":"device_port.name","render":"escape"},

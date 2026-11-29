@@ -21,6 +21,7 @@ our @EXPORT_OK = qw/
   results_span_domains
   label_rows_by_domain
   mark_named_vrf
+  attach_vrf_domains
   vrf_attrs
   device_vrf_search
   row_l3_domain
@@ -795,6 +796,19 @@ sub mark_named_vrf {
     else { $row{named_vrf} = 1 }
     \%row;
   } @$rows ];
+}
+
+=head2 attach_vrf_domains( \@rows, \%domain_id_by_vrf )
+
+Returns copies of the rows with C<domain_id> set from the map by each row's raw
+C<vrf>, undef when the VRF is absent from the map (not grouped, or the default
+table). Call it before C<mark_named_vrf>.
+
+=cut
+
+sub attach_vrf_domains {
+  my ($rows, $domain_id_by_vrf) = @_;
+  return [ map { +{ %$_, domain_id => $domain_id_by_vrf->{ $_->{vrf} // '' } } } @$rows ];
 }
 
 =head2 vrf_attrs( \@order_by )

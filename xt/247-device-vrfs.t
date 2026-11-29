@@ -19,7 +19,7 @@ use App::Netdisco;
 use Dancer ':syntax';
 use App::Netdisco::Web::Plugin::Report::L3Domains;
 use App::Netdisco::Web::Plugin::Device::Vrfs;
-use App::Netdisco::Util::L3Domain qw/mark_named_vrf label_rows_by_domain device_vrf_search/;
+use App::Netdisco::Util::L3Domain qw/mark_named_vrf label_rows_by_domain device_vrf_search attach_vrf_domains results_span_domains/;
 use YAML::XS ();
 use lib 'xt/lib';
 use Test::Netdisco::Snapshot qw/render_template/;
@@ -179,6 +179,45 @@ subtest 'device_vrf_to_json__default_row__raw_vrf_and_domain_zero' => sub {
   my $json = $row->TO_JSON;
   is $json->{vrf}, '', 'the raw empty vrf is kept';
   is_deeply $json->{l3_domain}, { id => 0, name => '' }, 'default table is domain 0';
+};
+
+subtest 'attach_vrf_domains__named_grouped_ungrouped_default__domain_id_by_raw_vrf' => sub {
+  my $given = [ { vrf => 'RED' }, { vrf => 'BLUE' }, { vrf => '' } ];
+  my $copies = attach_vrf_domains($given, { RED => 3 });
+  is_deeply [ map { $_->{domain_id} } @$copies ], [3, undef, undef], 'domain per VRF';
+  ok !exists $given->[0]{domain_id}, 'input rows untouched';
+};
+
+subtest 'addresses__pipeline__default_plain_ungrouped_links_blank' => sub {
+  my $rows = label_rows_by_domain(
+    mark_named_vrf( attach_vrf_domains([ { vrf => '' }, { vrf => 'BLUE' } ], { RED => 3 }) ), 1 );
+  is $rows->[0]{vrf}, 'default', 'default labeled';
+  is $rows->[0]{named_vrf}, 0, 'default is not linked';
+  is $rows->[1]{named_vrf}, 1, 'named VRF is linked';
+  is $rows->[1]{domain_id}, undef, 'ungrouped VRF has no domain id, so the link asks for blank';
+};
+
+sub addresses_html {
+  my $multi = shift;
+  return render_template('ajax/device/addresses.tt', { uri_for => sub { $_[0] }, results => '[]',
+    multi_domain => $multi, user_has_role => sub { 0 } });
+}
+
+subtest 'addresses_template__multi_domain__vrf_column_is_report_link' => sub {
+  my ($html, $error) = addresses_html(1);
+  is $error, undef, 'renders';
+  my ($table) = $html =~ m{data-nd-table='(.*?)'}s;
+  my ($vrf) = grep { $_->{data} eq 'vrf' } @{ from_json($table)->{columns} };
+  is_deeply $vrf->{render}, { name => 'reportLink', report => 'report_l3domains', param => 'domain',
+    key => 'domain_id', show => 'vrf', onlyIf => 'named_vrf' }, 'VRF links to its domain';
+  like $html, qr{"report_l3domains":\s*"/report/l3domains"}, 'report url';
+};
+
+subtest 'addresses_template__single_domain__no_vrf_column' => sub {
+  my ($html, $error) = addresses_html(0);
+  is $error, undef, 'renders';
+  my ($table) = $html =~ m{data-nd-table='(.*?)'}s;
+  is scalar(grep { $_->{data} eq 'vrf' } @{ from_json($table)->{columns} }), 0, 'no vrf column';
 };
 
 done_testing;
