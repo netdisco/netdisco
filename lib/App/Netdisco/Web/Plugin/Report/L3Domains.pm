@@ -5,6 +5,7 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
+use App::Netdisco::Util::L3Domain 'vrf_attrs';
 
 register_report(
     {   category     => 'IP',
@@ -88,17 +89,7 @@ sub vrf_search {
     elsif (scalar @$ids) {
         $where->{'l3_member.domain_id'} = { -in => $ids };
     }
-    return ( $where, {
-        join   => [ 'device', { l3_member => 'domain' } ],
-        select => [
-            \q{host(me.ip)}, 'device.dns', 'device.name', 'me.vrf', 'l3_member.domain_id',
-            \q{CASE WHEN domain.id IS NULL THEN 'not grouped' ELSE domain.name || ' (#' || domain.id || ')' END},
-            \q{CASE WHEN l3_member.source = 'manual' THEN 'set by vrf_domains' ELSE l3_member.reason END},
-            'me.rd', 'me.rt_import', 'me.rt_export', 'me.l3_isid',
-        ],
-        as       => [qw/ ip dns device_name vrf domain_id domain grouped_by rd rt_import rt_export l3_isid /],
-        order_by => [qw/ domain.name domain.id me.ip me.vrf /],
-    } );
+    return ( $where, vrf_attrs( [qw/ domain.name domain.id me.ip me.vrf /] ) );
 }
 
 get '/ajax/content/report/l3domains' => require_login sub {

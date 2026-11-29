@@ -20,6 +20,9 @@ our @EXPORT_OK = qw/
   with_l3_domain_lock
   results_span_domains
   label_rows_by_domain
+  mark_named_vrf
+  vrf_attrs
+  device_vrf_search
   row_l3_domain
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
@@ -771,6 +774,62 @@ sub label_rows_by_domain {
     else { delete $row{vrf} }
     \%row;
   } @$rows ];
+}
+
+=head2 mark_named_vrf( \@rows )
+
+Returns copies of the rows with C<named_vrf> set to 1, or 0 for the default
+table (C<vrf> is empty). The default table is in no domain, so its copy has
+C<domain_id> and C<domain> set to undef. C<vrf> is not relabeled: call this
+before C<label_rows_by_domain>.
+
+=cut
+
+sub mark_named_vrf {
+  my $rows = shift;
+  return [ map {
+    my %row = %$_;
+    if (($row{vrf} // '') eq '') {
+      @row{qw/named_vrf domain_id domain/} = (0, undef, undef);
+    }
+    else { $row{named_vrf} = 1 }
+    \%row;
+  } @$rows ];
+}
+
+=head2 vrf_attrs( \@order_by )
+
+Returns the C<search> attributes (join, select, C<as> and the given order) that
+list C<device_vrf> rows with their device and L3 domain. The L3 Domains report
+and the device VRFs tab share this select and differ only in filter and order.
+
+=cut
+
+sub vrf_attrs {
+  my $order_by = shift;
+  return {
+    join   => [ 'device', { l3_member => 'domain' } ],
+    select => [
+      \q{host(me.ip)}, 'device.dns', 'device.name', 'me.vrf', 'me.kind', 'l3_member.domain_id',
+      \q{CASE WHEN domain.id IS NULL THEN 'not grouped' ELSE domain.name || ' (#' || domain.id || ')' END},
+      \q{CASE WHEN l3_member.source = 'manual' THEN 'set by vrf_domains' ELSE l3_member.reason END},
+      'me.rd', 'me.rt_import', 'me.rt_export', 'me.l3_isid',
+    ],
+    as       => [qw/ ip dns device_name vrf kind domain_id domain grouped_by rd rt_import rt_export l3_isid /],
+    order_by => $order_by,
+  };
+}
+
+=head2 device_vrf_search( $ip )
+
+Returns C<($where, $attrs)> for a C<DeviceVrf> search of every VRF of one
+device, the default table included, default table first.
+
+=cut
+
+sub device_vrf_search {
+  my $ip = shift;
+  return ( { 'me.ip' => $ip }, vrf_attrs( ['me.vrf'] ) );
 }
 
 =head2 row_l3_domain( $row, $router )
