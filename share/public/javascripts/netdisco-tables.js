@@ -370,7 +370,9 @@ const ndTables = (function () {
      *   parameter; args.key takes the value from a row key instead of the cell;
      *   args.show names a row key for the label; args.blank is sent when the value is
      *   empty; args.blankText, when given, is shown instead of empty text;
-     *   args.capitalize upper-cases the label's first letter
+     *   args.capitalize upper-cases the label's first letter; args.onlyIf names a row
+     *   key that must be truthy for the link to render at all, otherwise the cell is
+     *   shown plain (escaped label, no link)
      * @param {{[key: string]: string}} urls the URL prefixes from data-nd-urls; reads the URL named by args.report
      * @returns {Function} the DataTables render function
      */
@@ -384,6 +386,7 @@ const ndTables = (function () {
         let text = shown == null || shown === '' ? args.blankText || '' : shown;
         text = String(text);
         if (args.capitalize) text = text.charAt(0).toUpperCase() + text.slice(1);
+        if (args.onlyIf && !get(row, args.onlyIf)) return esc(text);
         return link(withQuery(reportUrl, args.param + '=' + enc(sent)), esc(text));
       };
     },
