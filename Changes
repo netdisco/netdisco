@@ -1,5 +1,9 @@
 2.122000 - tbd
 
+  [ENHANCEMENTS]
+
+  * require Net::Domain 3.17
+
   [BUG FIXES]
 
   * #1863 node delete and archive: leave other switches' rows for the same
