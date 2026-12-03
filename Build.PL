@@ -95,7 +95,7 @@ App::Netdisco::Builder->new(
     'Module::Load::Conditional' => '0.66',
     'Moo' => '1.001000',
     'MCE' => '1.866',
-    'Net::Domain' => '1.23',
+    'Net::Domain' => '3.17',
     'Net::DNS' => '1.58',
     'Net::LDAP' => '0',
     'Net::OpenSSH' => '0',
