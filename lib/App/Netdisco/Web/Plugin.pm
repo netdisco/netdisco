@@ -178,6 +178,9 @@ register 'register_search_tab' => sub {
 
 register 'register_device_tab' => sub {
   my ($self, $config) = plugin_args(@_);
+  # render_if is called with the device row; it must return true for undef
+  # because a site-local device.tt copied before render_if received the device
+  # calls it with no argument
   $config->{render_if} ||= sub { true };
   _register_tab('device', $config);
 };

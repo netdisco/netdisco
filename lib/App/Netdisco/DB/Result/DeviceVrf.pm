@@ -5,6 +5,7 @@ use strict;
 use warnings;
 
 use base 'App::Netdisco::DB::Result';
+use App::Netdisco::Util::L3Domain 'row_l3_domain';
 __PACKAGE__->table("device_vrf");
 __PACKAGE__->add_columns(
   "ip",
@@ -59,5 +60,21 @@ recompute has placed it.
 __PACKAGE__->might_have( l3_member => 'App::Netdisco::DB::Result::L3DomainMember',
   { 'foreign.ip' => 'self.ip', 'foreign.vrf' => 'self.vrf' },
   { cascade_copy => 0, cascade_update => 0, cascade_delete => 0 } );
+
+=head2 l3_domain
+
+Returns C<< { id, name } >> of the L3 domain this row's VRF belongs to, or undef
+when it cannot be determined. A default-table row is domain 0 without a query.
+
+=cut
+
+sub l3_domain { return row_l3_domain($_[0], $_[0]->get_column('ip')) }
+
+sub TO_JSON {
+  my $self = shift;
+  my $data = $self->next::method(@_);
+  $data->{l3_domain} = $self->l3_domain;
+  return $data;
+}
 
 1;

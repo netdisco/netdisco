@@ -142,8 +142,8 @@ subtest 'addresses_templates__two_vrfs__vrf_column_after_address' => sub {
   my ($html, $error) = render_template('ajax/device/addresses.tt', addresses_stash($rows));
   is($error, undef, 'renders');
   like($html, qr{<th>Address</th>\s*<th>VRF</th>}, 'VRF header after Address');
-  like($html, qr/\{"data":"alias","render":"escape"\},\s*\{"data":"vrf","render":"escape"\}/,
-    'VRF is the second column');
+  like($html, qr/\{"data":"alias","render":"escape"\},\s*\{"data":"vrf","render":\{"name":"reportLink"/,
+    'VRF is the second column, linked to its domain');
   like($html, qr/"vrf":"default"/, 'default table reads default');
   like($html, qr/"vrf":"blue"/, 'named VRF by its local name');
 

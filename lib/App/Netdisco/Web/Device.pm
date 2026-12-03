@@ -62,6 +62,32 @@ hook 'before_template' => sub {
   cookie('nd_ports-form' => $uri->query(), expires => '365 days');
 };
 
+# A tab whose render_if declines this device has no pane on the page, so a
+# request for it opens Details instead.
+sub visible_device_tab {
+  my ($tag, $device) = @_;
+  my ($tab) = grep { $_->{tag} eq $tag } @{ setting('_device_tabs') || [] };
+  return $tag unless $tab;
+  my $render_if = $tab->{render_if};
+  my $shown = (ref $render_if eq 'CODE') ? $render_if->($device) : $render_if;
+  return $shown ? $tag : 'details';
+}
+
+# An explicit request for a hidden tab is redirected, not rewritten in place:
+# a rewrite makes htmx push a history entry whose Back target is the hidden
+# tab's own URL, which reloads into the same rewrite.
+sub tab_redirect_needed {
+  my ($requested, $device) = @_;
+  return 0 unless defined $requested and length $requested;
+  return visible_device_tab($requested, $device) ne $requested ? 1 : 0;
+}
+
+# Only the query string is carried over: params() also holds route captures
+# (splat, from the tenant forward) and what hooks add, such as return_url.
+sub device_details_redirect_path {
+  return uri_for('/device', { %{ params('query') }, tab => 'details' })->path_query;
+}
+
 get '/device' => require_login sub {
     my $q = param('q');
     my $devices = schema(vars->{'tenant'})->resultset('Device');
@@ -80,7 +106,11 @@ get '/device' => require_login sub {
 
     my $first = $dev->first;
 
-    params->{'tab'} ||= 'details';
+    if (tab_redirect_needed(params->{'tab'}, $first)) {
+        return redirect device_details_redirect_path();
+    }
+
+    params->{'tab'} = visible_device_tab(params->{'tab'} || 'details', $first);
     template 'device', {
       netdisco_device => $first,
       display_name => device_display_name($first),

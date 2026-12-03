@@ -385,6 +385,17 @@ my @FILE_RULES = (
               . 'from the shipped device.tt.',
   },
   {
+    name     => 'device-tab-render-if',
+    release  => '2.122000',
+    paths    => ['device.tt'],
+    requires => qr/render_if\(netdisco_device\)/,
+    advice   => 'this copy calls render_if without the device, so a tab that '
+              . 'hides itself when the device has nothing to show (VRFs) '
+              . 'appears for every device. Copy the three '
+              . '[% NEXT UNLESS tab.render_if(netdisco_device) %] lines from '
+              . 'the shipped device.tt.',
+  },
+  {
     name     => 'ports-row-keys',
     release  => '2.117003',
     paths    => ['ajax/device/ports.tt'],

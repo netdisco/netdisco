@@ -502,11 +502,12 @@ subtest 'scan_site_local__path_does_not_exist__returns_nothing_and_lives' => sub
 subtest 'site_local_rules__called__describes_every_rule_the_scan_applies' => sub {
     my @rules = App::Netdisco::Util::SiteLocal::site_local_rules();
 
-    is scalar @rules, 30, 'thirty rules ship in this release';
+    is scalar @rules, 31, 'thirty-one rules ship in this release';
     is_deeply [ sort map { $_->{name} } @rules ],
       [ 'csv-download-link', 'csv-download-target',
         'datatabledefaults-include', 'datatables-js-renamed',
-        'daterange-input-id', 'daterangepicker-removed', 'do-search',
+        'daterange-input-id', 'daterangepicker-removed', 'device-tab-render-if',
+        'do-search',
         'floatthead-js', 'has-sidebar-global', 'he-js', 'history-js',
         'history-replay', 'htmx-abort-trigger', 'jquery-deserialize',
         'jquery-removed', 'jquery-ui-autocomplete', 'jquery-ui-removed',
@@ -676,6 +677,23 @@ subtest 'scan_shadowed_files__search_copy_without_the_reset_id__reports_nothing'
     is scalar scan_shadowed_files(
       { paths => ["$tree"], rules => ['sidebar-reset-target'] }), 0,
       'the reset link belongs to the device page alone';
+};
+
+subtest 'device_tab_render_if__old_copy__reported' => sub {
+    my $tree = site_local_tree(
+      'device.tt' => qq{[% NEXT UNLESS tab.render_if %]\n});
+
+    my @findings = scan_shadowed_files(
+      { paths => ["$tree"], rules => ['device-tab-render-if'] });
+
+    is scalar @findings, 1, 'one finding for a copy that omits the device';
+    is $findings[0]{rule}, 'device-tab-render-if', 'named the rule';
+
+    my $current = site_local_tree('device.tt' =>
+      qq{[% NEXT UNLESS tab.render_if(netdisco_device) %]\n});
+    is scalar scan_shadowed_files(
+      { paths => ["$current"], rules => ['device-tab-render-if'] }), 0,
+      'a copy that passes the device is not a finding';
 };
 
 subtest 'scan_shadowed_files__page_copy_without_hx_sync__reports_the_uncancelled_request' => sub {

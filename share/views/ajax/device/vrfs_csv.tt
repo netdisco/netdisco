@@ -1,0 +1,15 @@
+[% USE CSV -%]
+[% CSV.dump([ 'VRF' 'Kind' 'Domain' 'RD' 'Import RTs' 'Export RTs' 'I-SID' ]) %]
+
+[% FOREACH row IN results %]
+  [% mylist = [] %]
+  [% mylist.push(row.vrf) %]
+  [% mylist.push(row.kind) %]
+  [% mylist.push(row.domain) %]
+  [% mylist.push(row.rd) %]
+  [% mylist.push(row.rt_import.join(', ')) %]
+  [% mylist.push(row.rt_export.join(', ')) %]
+  [% mylist.push(row.l3_isid) %]
+  [% CSV.dump(mylist) %]
+
+[% END %]

@@ -1,5 +1,9 @@
 2.122000 - tbd
 
+  [NEW FEATURES]
+
+  * #1867 device VRFs tab, VRFs API endpoint, and L3 domain labels
+
   [ENHANCEMENTS]
 
   * require Net::Domain 3.17

@@ -106,6 +106,7 @@ web_plugins:
   - Device::Neighbors
   - Device::Addresses
   - Device::Vlans
+  - Device::Vrfs
   - Device::SNMP
 extra_web_plugins: []
 sidebar_defaults:

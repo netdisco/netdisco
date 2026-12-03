@@ -91,7 +91,7 @@ function stripDirectives(text) {
     .replace(/\[%[^%]*?%\]/g, '0');
 }
 
-const URLS = { device: '/device', device_ports: '/device?tab=ports', search_device: '/search?tab=device', search_node: '/search?tab=node', search: '/search', report_moduleinventory: '/report/moduleinventory', report_nodevendor: '/report/nodevendor', report_portssid: '/report/portssid', report_netbios: '/report/netbios', uri_base: '' };
+const URLS = { device: '/device', device_ports: '/device?tab=ports', search_device: '/search?tab=device', search_node: '/search?tab=node', search: '/search', report_moduleinventory: '/report/moduleinventory', report_nodevendor: '/report/nodevendor', report_portssid: '/report/portssid', report_netbios: '/report/netbios', report_l3domains: '/report/l3domains', uri_base: '' };
 
 test('renderers__escape__escapes_and_passes_null_through', () => {
   const t = load();
@@ -252,6 +252,18 @@ test('renderers__reportLink__no_blankText__empty_value_renders_empty_text_with_t
 test('renderers__reportLink__blankText__still_wins_over_the_blank_token_for_an_empty_value', () => {
   const r = load().renderers.reportLink({ report: 'report_netbios', param: 'domain', blankText: '(Blank Domain)' }, URLS);
   assert.strictEqual(r('', 'display', {}), '<a href="/report/netbios?domain=blank">(Blank Domain)</a>');
+});
+
+test('renderers__reportLink__onlyIf_falsy__renders_escaped_text_without_a_link', () => {
+  const r = load().renderers.reportLink({ report: 'report_l3domains', param: 'domain', key: 'domain_id', show: 'domain', onlyIf: 'named_vrf' }, URLS);
+  const out = r('<b>', 'display', { domain_id: null, domain: '<b>', named_vrf: 0 });
+  assert.strictEqual(out, '&lt;b&gt;');
+  assert.ok(!out.includes('<a'));
+});
+
+test('renderers__reportLink__onlyIf_truthy__still_links_blank_for_an_empty_key', () => {
+  const r = load().renderers.reportLink({ report: 'report_l3domains', param: 'domain', key: 'domain_id', show: 'domain', onlyIf: 'named_vrf' }, URLS);
+  assert.strictEqual(r('RED', 'display', { domain_id: null, domain: 'RED', named_vrf: 1 }), '<a href="/report/l3domains?domain=blank">RED</a>');
 });
 
 test('renderers__ipInventoryAddress__links_a_node_a_device_or_nothing', () => {
