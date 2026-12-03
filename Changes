@@ -1,3 +1,15 @@
+2.122000 - tbd
+
+  [ENHANCEMENTS]
+
+  * require Net::Domain 3.17
+  * upgrade SNMP::Info dependency to 3.985006
+
+  [BUG FIXES]
+
+  * #1863 node delete and archive: leave other switches' rows for the same
+    MAC alone
+
 2.121000 - 2026-11-25
 
   [NEW FEATURES]
