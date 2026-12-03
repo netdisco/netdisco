@@ -3,6 +3,7 @@
   [ENHANCEMENTS]
 
   * require Net::Domain 3.17
+  * upgrade SNMP::Info dependency to 3.985006
 
   [BUG FIXES]
 
