@@ -113,7 +113,7 @@
             "Module::Metadata" : "1.000015",
             "Moo" : "1.001000",
             "Net::DNS" : "1.58",
-            "Net::Domain" : "1.23",
+            "Net::Domain" : "3.17",
             "Net::LDAP" : "0",
             "Net::OpenSSH" : "0",
             "Net::Ping" : "2.75",
@@ -136,7 +136,7 @@
             "Regexp::Common" : "2017060201",
             "Regexp::Common::net::CIDR" : "0",
             "Role::Tiny" : "1.002005",
-            "SNMP::Info" : "3.985002",
+            "SNMP::Info" : "3.985006",
             "SQL::Abstract" : "2.000003",
             "SQL::Translator" : "0.11024",
             "Safe" : "2.27",
@@ -185,7 +185,7 @@
    "provides" : {
       "App::Netdisco" : {
          "file" : "lib/App/Netdisco.pm",
-         "version" : "2.121000"
+         "version" : "2.122000"
       },
       "App::Netdisco::AnyEvent::Nbtstat" : {
          "file" : "lib/App/Netdisco/AnyEvent/Nbtstat.pm"
@@ -827,6 +827,9 @@
       "App::Netdisco::Web::Plugin::Device::Vlans" : {
          "file" : "lib/App/Netdisco/Web/Plugin/Device/Vlans.pm"
       },
+      "App::Netdisco::Web::Plugin::Device::Vrfs" : {
+         "file" : "lib/App/Netdisco/Web/Plugin/Device/Vrfs.pm"
+      },
       "App::Netdisco::Web::Plugin::Inventory" : {
          "file" : "lib/App/Netdisco/Web/Plugin/Inventory.pm"
       },
@@ -1188,6 +1191,6 @@
       "x_IRC" : "irc://irc.libera.chat/#netdisco",
       "x_MailingList" : "https://lists.sourceforge.net/lists/listinfo/netdisco-users"
    },
-   "version" : "2.121000",
+   "version" : "2.122000",
    "x_serialization_backend" : "JSON::PP version 4.16"
 }

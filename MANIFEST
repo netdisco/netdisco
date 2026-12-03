@@ -228,6 +228,7 @@ lib/App/Netdisco/Web/Plugin/Device/Neighbors.pm
 lib/App/Netdisco/Web/Plugin/Device/Ports.pm
 lib/App/Netdisco/Web/Plugin/Device/SNMP.pm
 lib/App/Netdisco/Web/Plugin/Device/Vlans.pm
+lib/App/Netdisco/Web/Plugin/Device/Vrfs.pm
 lib/App/Netdisco/Web/Plugin/Inventory.pm
 lib/App/Netdisco/Web/Plugin/Report/ApChannelDist.pm
 lib/App/Netdisco/Web/Plugin/Report/ApClients.pm
@@ -595,6 +596,8 @@ share/views/ajax/device/snmpnode.tt
 share/views/ajax/device/snmptree.tt
 share/views/ajax/device/vlans.tt
 share/views/ajax/device/vlans_csv.tt
+share/views/ajax/device/vrfs.tt
+share/views/ajax/device/vrfs_csv.tt
 share/views/ajax/report/apchanneldist.tt
 share/views/ajax/report/apchanneldist_csv.tt
 share/views/ajax/report/apclients.tt
@@ -838,6 +841,10 @@ xt/239-scheduler-acl-entries.t
 xt/240-primeskiplist-concurrent.t
 xt/241-backend-tenant-default.t
 xt/242-snmp-info-minimum.t
+xt/243-node-delete-other-switches.t
+xt/246-device-tab-render-if.t
+xt/247-device-vrfs.t
+xt/248-l3-domain-labels.t
 xt/30-backend-workers.t
 xt/31-loadmibsfromoids-guard.t
 xt/32-swagger-ui-guard.t
