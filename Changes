@@ -1,3 +1,9 @@
+2.122001 - tbd
+
+  [ENHANCEMENTS]
+
+  * require Time::Zone 2.36
+
 2.122000 - 2026-12-02
 
   [NEW FEATURES]

@@ -42,14 +42,15 @@ CPANSA-File-Temp-2011-4116
 CPANSA-Net-LDAPS-2020-16093
 
 # Does not apply: DBD::Pg 3.21.0 only, through quoting NaN or Infinity as a
-# number. Netdisco quotes only strings. Requiring 3.21.1 would rebuild the OS
-# package's DBD::Pg from source, which needs the PostgreSQL client headers.
+# number. Netdisco quotes only strings. Requiring 3.21.1 would rebuild an
+# older OS package's DBD::Pg from source, which needs the PostgreSQL client
+# headers. The Docker image's Alpine package is already 3.21.2.
 CPANSA-DBD-Pg-2026-78183
 
 # Does not apply: an infinite loop decompressing crafted data. Netdisco
 # decodes Sereal only inside session cookies, after Session::Storage::Secure
 # has checked their signature. No fixed release: the database marks every
-# version from 5.002_001 on, including 7.001, the latest.
+# version from 5.002_001 on, including 7.013, the latest.
 CPANSA-Sereal-Decoder-2018-12913-miniz
 CPANSA-Sereal-Encoder-2018-12913-miniz
 
@@ -57,3 +58,38 @@ CPANSA-Sereal-Encoder-2018-12913-miniz
 # Session::Storage::Secure compares fixed-length signatures, whose length is
 # public. No fixed release: 0.321, the latest, is affected.
 CPANSA-String-Compare-ConstantTime-2024-13939
+
+# Does not apply: Net::Server's HTTP, PSGI, Thread and SSLeay modules, which
+# Netdisco does not load. Starman serves PSGI itself on Net::Server::PreFork.
+# No fixed release: every advisory covers all versions through 2.018, the
+# latest.
+CPANSA-Net-Server-2026-124293
+CPANSA-Net-Server-2026-124295
+CPANSA-Net-Server-2026-124296
+CPANSA-Net-Server-2026-124297
+CPANSA-Net-Server-2026-124300
+CPANSA-Net-Server-2026-124301
+CPANSA-Net-Server-2026-124302
+CPANSA-Net-Server-2026-124303
+CPANSA-Net-Server-2026-124304
+CPANSA-Net-Server-2026-124306
+CPANSA-Net-Server-2026-135843
+
+# Does not apply: Net::Server options netdisco-web does not give Starman:
+# chroot, allow rules, a user without a group, and the pid and log files
+# Net::Server would open itself. Starman sets serialize to none on Linux and
+# BSD, so PreFork takes no lock file on the one dual-stack socket it binds by
+# default, and Starman reads requests without read_until.
+# No fixed release: every advisory covers all versions through 2.018, the
+# latest.
+CPANSA-Net-Server-2026-124290
+CPANSA-Net-Server-2026-124292
+CPANSA-Net-Server-2026-124294
+CPANSA-Net-Server-2026-124298
+CPANSA-Net-Server-2026-124299
+CPANSA-Net-Server-2026-124305
+
+# Does not apply: Net::Server::Proto::SSL, which Starman loads only when
+# started with --enable-ssl, and netdisco-web does not pass it. No fixed
+# release: the advisory covers all versions through 2.018, the latest.
+CPANSA-Net-Server-2026-124291
