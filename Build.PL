@@ -168,6 +168,7 @@ App::Netdisco::Builder->new(
     'Safe' => '2.27',
     'Sereal::Decoder' => '5.005',
     'Sereal::Encoder' => '5.002',
+    'Time::Zone' => '2.36',
   },
   recommends => {
     'Graph' => '0',
