@@ -5,6 +5,11 @@
   * require Time::Zone 2.36
   * #1885 upgrade the vendored DataTables from 3.1.4 to 3.1.8
 
+  [BUG FIXES]
+
+  * LDAP login fails when StartTLS fails, rather than binding without it
+    (reported by Josh Bazar, Anvil Point Security)
+
 2.122000 - 2026-12-02
 
   [NEW FEATURES]
