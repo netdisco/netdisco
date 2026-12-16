@@ -18,7 +18,7 @@ use Dancer qw/:syntax !pass/;
 use YAML::XS ();
 use App::Netdisco::Util::Web qw/ldap_tls_startup_warnings/;
 
-my $starttls_text = 'LDAP server certificates are not checked for StartTLS: the ldap setting in deployment.yml has no verify under opts. A future Netdisco release ships "verify: require" under opts, and a server whose certificate fails the check is then skipped. To check them now, add the line "verify: require" under opts, and "cafile: /path/to/ca.pem" under tls_opts if the server\'s CA is not in the system CA store. To keep them unchecked and silence this warning, add "verify: none" under opts instead.';
+my $starttls_text = 'LDAP server certificates are not checked for StartTLS: the ldap setting in deployment.yml has no verify under opts. A future Netdisco release ships "verify: require" under opts, and a server whose certificate fails the check is then skipped. To check them now, add the line "verify: require" under opts, and "cafile: /path/to/ca.pem" under tls_opts (written as tls_opts: on its own line, not tls_opts: {}) if the server\'s CA is not in the system CA store. To keep them unchecked and silence this warning, add "verify: none" under opts instead.';
 
 my $ldaps_text = 'LDAP server certificates are not checked for ldaps:// servers: the ldap setting in deployment.yml has no verify under opts. A future Netdisco release ships "verify: require" under opts, and a server whose certificate fails the check is then skipped. To check them now, add the line "verify: require" under opts, and "cafile: /path/to/ca.pem" under opts if the server\'s CA is not in the system CA store. To keep them unchecked and silence this warning, add "verify: none" under opts instead.';
 

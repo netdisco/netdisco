@@ -47,6 +47,10 @@ ldap: {}
 #  opts:
 #    debug: 3
 #    verify: require
+#  # tls_opts turns StartTLS on. "{}" means no options; to set one, write
+#  # "tls_opts:" alone and indent it beneath (a line under "{}" will not load):
+#  #   tls_opts:
+#  #     cafile: /path/to/ca.pem
 #  tls_opts: {}
 path: '/'
 web_home: '/inventory'

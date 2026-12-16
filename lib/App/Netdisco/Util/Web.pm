@@ -813,6 +813,10 @@ sub _ldap_server_is_ldaps {
 
 sub _ldap_tls_warning {
   my ($path, $cafile_key, $has_opts) = @_;
+  # a line indented under the shipped example's "tls_opts: {}" does not load
+  my $cafile_where = $cafile_key eq 'tls_opts'
+    ? 'tls_opts (written as tls_opts: on its own line, not tls_opts: {})'
+    : $cafile_key;
   my ($check, $leave) = $has_opts
     ? ('add the line "verify: require" under opts', 'add "verify: none" under opts instead')
     : ('add an "opts:" line under ldap, then the line "verify: require" under it',
@@ -821,7 +825,7 @@ sub _ldap_tls_warning {
     . ' in deployment.yml has no verify under opts. A future Netdisco release'
     . ' ships "verify: require" under opts, and a server whose certificate fails'
     . " the check is then skipped. To check them now, $check, and"
-    . qq{ "cafile: /path/to/ca.pem" under $cafile_key if the server's CA is not}
+    . qq{ "cafile: /path/to/ca.pem" under $cafile_where if the server's CA is not}
     . ' in the system CA store. To keep them unchecked and silence this'
     . " warning, $leave.";
 }
