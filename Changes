@@ -1,3 +1,10 @@
+2.122002 - tbd
+
+  [BUG FIXES]
+
+  * Device Details shows the chassis description when the chassis name is
+    empty, in the Device Inventory and missing Model or OS reports
+
 2.122001 - 2026-12-15
 
   [ENHANCEMENTS]

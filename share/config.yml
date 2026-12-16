@@ -239,7 +239,7 @@ system_reports:
         SELECT
           d.name AS device_name,
           CASE
-            WHEN dm.ip IS NOT NULL AND dm.class = 'chassis' THEN dm.name
+            WHEN dm.ip IS NOT NULL AND dm.class = 'chassis' THEN COALESCE(NULLIF(dm.name, ''), dm.description)
             ELSE NULL
           END AS device_details,
           d.ip AS ip,
@@ -309,7 +309,7 @@ system_reports:
         SELECT
           d.name AS device_name,
           CASE
-            WHEN dm.ip IS NOT NULL AND dm.class = 'chassis' THEN dm.name
+            WHEN dm.ip IS NOT NULL AND dm.class = 'chassis' THEN COALESCE(NULLIF(dm.name, ''), dm.description)
             ELSE NULL
           END AS device_details,
           d.ip AS ip,
