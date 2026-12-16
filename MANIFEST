@@ -845,6 +845,8 @@ xt/243-node-delete-other-switches.t
 xt/246-device-tab-render-if.t
 xt/247-device-vrfs.t
 xt/248-l3-domain-labels.t
+xt/257-ldap-starttls-failure.t
+xt/258-ldap-tls-verify-warning.t
 xt/30-backend-workers.t
 xt/31-loadmibsfromoids-guard.t
 xt/32-swagger-ui-guard.t
