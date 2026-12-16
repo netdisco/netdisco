@@ -46,6 +46,7 @@ ldap: {}
 #  proxy_pass: ""
 #  opts:
 #    debug: 3
+#    verify: require
 #  tls_opts: {}
 path: '/'
 web_home: '/inventory'

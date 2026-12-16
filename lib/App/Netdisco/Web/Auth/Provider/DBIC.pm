@@ -266,7 +266,12 @@ sub _ldap_session {
     return $ldap unless $conf->{tls_opts};
     return $ldap if $ldap->socket->isa('IO::Socket::SSL');
 
-    my $msg = try { $ldap->start_tls(%{ $conf->{tls_opts} }) } catch {
+    my %tls_opts = %{ $conf->{tls_opts} };
+    my $opts_verify = ref {} eq ref $conf->{opts} ? $conf->{opts}{verify} : undef;
+    $tls_opts{verify} = $opts_verify
+      if defined $opts_verify and not exists $tls_opts{verify};
+
+    my $msg = try { $ldap->start_tls(%tls_opts) } catch {
         (my $reason = "$_") =~ s/ at \S+ line \d+\.?\s*\z//;
         error sprintf 'LDAP StartTLS with %s could not start, server skipped: %s'
           . ' (check tls_opts in the ldap setting)', $server, $reason;

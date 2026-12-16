@@ -26,15 +26,16 @@ use App::Netdisco::Web::Auth::Provider::DBIC;
   sub entries { @{ $_[0]->{entries} } }
 }
 { package Test::FakeLDAP;
-  our (@calls, %tls_code, %tls_croak, %disconnected);
+  our (@calls, %tls_code, %tls_croak, %disconnected, %tls_args);
   sub new { my ($c, $server) = @_; return bless { server => $server }, $c }
   sub socket {
       my $self = shift;
       return bless {}, ($self->{server} =~ m{^ldaps://} ? 'IO::Socket::SSL' : 'IO::Socket::IP');
   }
   sub start_tls {
-      my $self = shift;
+      my ($self, %args) = @_;
       push @calls, "start_tls $self->{server}";
+      $tls_args{ $self->{server} } = \%args;
       die "$tls_croak{ $self->{server} } at Net/LDAP.pm line 1200.\n"
         if $tls_croak{ $self->{server} };
       return Test::FakeMsg->new(code => $tls_code{ $self->{server} } || 0);
@@ -68,6 +69,7 @@ sub ldap_login {
     %Test::FakeLDAP::tls_code = %{ delete $conf{tls_fails} || {} };
     %Test::FakeLDAP::tls_croak = %{ delete $conf{tls_croaks} || {} };
     %Test::FakeLDAP::disconnected = ();
+    %Test::FakeLDAP::tls_args = ();
     $trap->read;
     setting('ldap' => {
       servers     => ['ldap1', 'ldap2'],
@@ -167,6 +169,28 @@ subtest 'matchWithLdap__start_tls_fails__logs_the_server_and_reason' => sub {
   is scalar @errors, 1, 'one error is logged' or diag explain \@errors;
   like $errors[0], qr/StartTLS with ldap1 failed, server skipped: fake failure/,
     'the existing refusal message is unchanged';
+};
+
+# StartTLS reads verify from opts when tls_opts has none, so one line under
+# opts covers both StartTLS and ldaps://; tls_opts still wins for StartTLS.
+subtest 'ldapSession__tls_opts_without_verify_and_opts_verify_require__start_tls_gets_require' => sub {
+  ldap_login(opts => { verify => 'require' }, tls_opts => { cafile => '/ca.pem' });
+  is_deeply $Test::FakeLDAP::tls_args{ldap1}, { verify => 'require', cafile => '/ca.pem' };
+};
+
+subtest 'ldapSession__tls_opts_verify_none_and_opts_verify_require__start_tls_gets_none' => sub {
+  ldap_login(opts => { verify => 'require' }, tls_opts => { verify => 'none' });
+  is_deeply $Test::FakeLDAP::tls_args{ldap1}, { verify => 'none' };
+};
+
+subtest 'ldapSession__neither_has_verify__start_tls_gets_no_verify' => sub {
+  ldap_login(opts => { debug => 3 }, tls_opts => {});
+  is_deeply $Test::FakeLDAP::tls_args{ldap1}, {}, 'Net::LDAP keeps its own default';
+};
+
+subtest 'ldapSession__opts_verify_set__does_not_change_the_setting' => sub {
+  ldap_login(opts => { verify => 'require' }, tls_opts => {});
+  is_deeply setting('ldap')->{tls_opts}, {}, 'tls_opts in the setting is not written to';
 };
 
 done_testing;

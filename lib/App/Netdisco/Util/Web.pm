@@ -37,6 +37,7 @@ our @EXPORT_OK = qw/
   tacacs_configured
   tacacs_unavailable
   tacacs_startup_warning
+  ldap_tls_startup_warnings
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -775,6 +776,54 @@ sub tacacs_startup_warning {
   return undef unless tacacs_configured();
   my $advice = tacacs_unavailable() or return undef;
   return "TACACS+ is configured, but $advice";
+}
+
+=head2 ldap_tls_startup_warnings
+
+Returns the warnings the web application logs at startup when LDAP uses
+StartTLS or ldaps:// and C<verify> is not set, one per path in use, otherwise
+an empty list.
+
+=cut
+
+sub ldap_tls_startup_warnings {
+  my $conf = setting('ldap');
+  return () unless ref {} eq ref $conf and ref [] eq ref $conf->{servers};
+
+  my $opts = ref {} eq ref $conf->{opts} ? $conf->{opts} : undef;
+  my $tls_opts = ref {} eq ref $conf->{tls_opts} ? $conf->{tls_opts} : undef;
+  return () if $opts and defined $opts->{verify};
+
+  my @ldaps = grep { _ldap_server_is_ldaps($_, $opts || {}) } @{ $conf->{servers} };
+  my $uses_starttls = $tls_opts && @ldaps < @{ $conf->{servers} };
+
+  my @warnings;
+  push @warnings, _ldap_tls_warning('StartTLS', 'tls_opts', $opts)
+    if $uses_starttls and not defined $tls_opts->{verify};
+  push @warnings, _ldap_tls_warning('ldaps:// servers', 'opts', $opts)
+    if @ldaps;
+  return @warnings;
+}
+
+sub _ldap_server_is_ldaps {
+  my ($server, $opts) = @_;
+  return lc $1 eq 'ldaps' if $server =~ m{^(\w+)://};
+  return lc($opts->{scheme} // '') eq 'ldaps';
+}
+
+sub _ldap_tls_warning {
+  my ($path, $cafile_key, $has_opts) = @_;
+  my ($check, $leave) = $has_opts
+    ? ('add the line "verify: require" under opts', 'add "verify: none" under opts instead')
+    : ('add an "opts:" line under ldap, then the line "verify: require" under it',
+       'add an "opts:" line under ldap, then "verify: none" under it instead');
+  return "LDAP server certificates are not checked for $path: the ldap setting"
+    . ' in deployment.yml has no verify under opts. A future Netdisco release'
+    . ' ships "verify: require" under opts, and a server whose certificate fails'
+    . " the check is then skipped. To check them now, $check, and"
+    . qq{ "cafile: /path/to/ca.pem" under $cafile_key if the server's CA is not}
+    . ' in the system CA store. To keep them unchecked and silence this'
+    . " warning, $leave.";
 }
 
 1;
