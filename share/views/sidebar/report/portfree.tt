@@ -1,5 +1,5 @@
 
-            <p class="nd_sidebar-title"><em>Free Ports</em></p>
+            <p class="nd_sidebar-title"><em>Port Utilization</em></p>
             <div class="clearfix">
               <em class="text-muted">Free for at least:</em><br/>
               <input id="nd_days-input" class="form-control d-inline-block" type="number" min="0"

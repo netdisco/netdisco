@@ -12,7 +12,7 @@ use Regexp::Common 'net';
 register_report(
     {   category     => 'Port',
         tag          => 'portfree',
-        label        => 'Free Ports',
+        label        => 'Port Utilization',
         provides_csv => 1,
         api_endpoint => 1,
         api_parameters => [
