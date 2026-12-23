@@ -487,13 +487,27 @@ foreach my $field (@{ setting('custom_fields')->{'device'} }) {
 }
 
 # #1040 change with-nodes to be job hook
+# Only for a device with the layer that is_macsuckable and is_arpnipable want
+# (layer 1 is the last digit), as any other job would be denied by every
+# backend and stay queued. The *_no and *_only settings are not checked here:
+# they can differ between backends, so another one may take the job.
+my %needs_layer = (macsuck => 'layers:......1.', arpnip => 'layers:.....1..');
+config->{'host_groups'}->{'__IGNORE_LAYERS__'} = (setting('ignore_layers') || []);
+
 foreach my $action (qw(macsuck arpnip)) {
+    # as groups, so that an op:and in one of the settings applies to it alone
+    my $force = '__FORCE_'. uc($action) .'__';
+    config->{'host_groups'}->{$force} = (setting("force_$action") || []);
+
     push @new_hooks, {
         type => 'exec',
         event => 'new_device',
         with => {
             cmd => (sprintf q![%% ndo %%] %s --enqueue -d '[%% ip %%]' --quiet!, $action)
-        }
+        },
+        filter => {
+            only => [ $needs_layer{$action}, "group:$force", 'group:__IGNORE_LAYERS__' ],
+        },
     };
 }
 
