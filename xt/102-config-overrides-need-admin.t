@@ -159,11 +159,41 @@ $res = portcontrol(port => 'Gi1/0/1');
 is $res->status, 200, 'portcontrol__port_control_user_sends_plain_port__is_accepted';
 is scalar @queued, 1, 'portcontrol__port_control_user_sends_plain_port__queues_the_job';
 
+# A port name, location or contact is text for the device, so one that looks
+# like key=value ("Studio=A") was refused for port_control users and written
+# as an empty name for admins. The job must carry it as that text, and no
+# override, whoever sends it.
+sub queued_value {
+  my ($value, $overrides) = split_params_to_config($queued[0]{subaction});
+  return { value => $value, overrides => $overrides };
+}
+
+$res = portcontrol(port => 'Gi1/0/1', field => 'c_name', value => 'Studio=A');
+is $res->status, 200, 'portcontrol__port_control_user_names_a_port_with_equals__is_accepted';
+is_deeply queued_value(), { value => 'Studio=A', overrides => undef },
+  'portcontrol__port_control_user_names_a_port_with_equals__queues_the_text';
+
+$res = portcontrol(port => 'Gi1/0/1', field => 'c_name', value => 'snmptimeout=1');
+is_deeply queued_value(), { value => 'snmptimeout=1', overrides => undef },
+  'portcontrol__override_typed_as_a_port_name__is_only_text';
+
+$res = portcontrol(port => 'Gi1/0/1', field => 'c_name', value => 'uplink to core');
+is $queued[0]{subaction}, 'uplink to core',
+  'portcontrol__plain_port_name__is_sent_unchanged';
+
 @roles = ('admin', 'port_control');
 
 $res = portcontrol(port => $override);
 is $res->status, 200, 'portcontrol__admin_sends_override__is_accepted';
 is scalar @queued, 1, 'portcontrol__admin_sends_override__queues_the_job';
+
+$res = portcontrol(port => 'Gi1/0/1', field => 'c_name', value => 'Studio=A');
+is_deeply queued_value(), { value => 'Studio=A', overrides => undef },
+  'portcontrol__admin_names_a_port_with_equals__keeps_the_name';
+
+$res = portcontrol(field => 'location', value => 'Floor=2,Rack=B');
+is_deeply queued_value(), { value => 'Floor=2,Rack=B', overrides => undef },
+  'portcontrol__location_with_equals__keeps_the_text';
 
 # a trusted remote user header, absent here, would send the API to '/'
 set trust_x_remote_user => 0;

@@ -8,6 +8,7 @@ use Dancer::Plugin::Auth::Extensible;
 use App::Netdisco::JobQueue qw/jq_insert jq_userlog/;
 use App::Netdisco::Util::Port qw/device_acl_by_role_check/;
 use App::Netdisco::Backend::Job;
+use App::Netdisco::Util::Configuration qw/split_params_to_config/;
 
 my %action_map = (
   'location' => 'location',
@@ -25,6 +26,18 @@ sub _action_for_field {
     return $field
       if scalar grep {$_ eq $field} @{ setting('_inline_actions') || [] };
     return undef;
+}
+
+# A port name, location or contact is text written to the device as typed,
+# but a job's subaction is read for configuration overrides first, so a name
+# such as "Studio=A" was taken as an override: refused for port_control users,
+# and written as an empty name for admins. Text that would parse that way is
+# sent as an explicit value, which carries no overrides.
+sub _as_plain_value {
+    my $text = shift;
+    my ($value, $overrides) = split_params_to_config($text);
+    return $text if not $overrides and defined $value and $value eq $text;
+    return to_json({ value => $text });
 }
 
 ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
@@ -50,12 +63,14 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
     my $subaction = ($action =~ m/^(?:power|portcontrol)/
       ? (param('action') ."-other")
       : param('value'));
+    my $job_subaction = ($action =~ m/^(?:portname|location|contact)$/
+      ? _as_plain_value($subaction) : $subaction);
 
     send_error('Configuration overrides in a port or value need the admin'
       .' role. Send the port name and value on their own.', 403)
       if not user_has_role('admin')
          and App::Netdisco::Backend::Job->carries_config_overrides({
-           action => $action, port => param('port'), subaction => $subaction });
+           action => $action, port => param('port'), subaction => $job_subaction });
 
     schema(vars->{'tenant'})->txn_do(sub {
       if (param('port')) {
@@ -79,7 +94,7 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
         device => param('device'),
         port => param('port'),
         action => $action,
-        subaction => $subaction,
+        subaction => $job_subaction,
         username => session('logged_in_user'),
         userip => request->remote_address,
         log => $log,
