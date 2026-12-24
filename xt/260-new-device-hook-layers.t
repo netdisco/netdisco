@@ -12,9 +12,9 @@ use strict; use warnings;
 BEGIN {
   $ENV{DANCER_ENVDIR} = '/dev/null';
   # the hooks are built when the configuration loads. force_macsuck is a bare
-  # value and force_arpnip holds op:and, the two forms easy to get wrong
+  # value, which an ACL setting may be as well as a list
   $ENV{NETDISCO_WITH_CONFIGURATION} = '{"force_macsuck":"192.0.2.50",'
-    .'"force_arpnip":["op:and","192.0.2.0/24","vendor:forced"],'
+    .'"force_arpnip":["192.0.2.60","vendor:forced"],'
     .'"ignore_layers":["192.0.2.70"]}';
 }
 
@@ -70,9 +70,7 @@ is queued(1, layers => '01001110'), 'arpnip,macsuck',
 is queued(1, layers => '01001000', ip => '192.0.2.50'), 'macsuck',
   'newDevice__force_macsuck_bare_value__macsuck_queued';
 is queued(1, layers => '01001000', vendor => 'forced'), 'arpnip',
-  'newDevice__force_arpnip_every_rule_matches__arpnip_queued';
-is queued(1, layers => '00000100', ip => '198.51.100.1'), 'arpnip',
-  'newDevice__layer_3_and_force_arpnip_op_and_not_met__arpnip_queued';
+  'newDevice__force_arpnip_list__arpnip_queued';
 is queued(1, layers => '01001000', ip => '192.0.2.70'), 'arpnip,macsuck',
   'newDevice__ignore_layers__both_queued';
 

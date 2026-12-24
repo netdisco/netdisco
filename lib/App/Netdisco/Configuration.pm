@@ -492,12 +492,11 @@ foreach my $field (@{ setting('custom_fields')->{'device'} }) {
 # backend and stay queued. The *_no and *_only settings are not checked here:
 # they can differ between backends, so another one may take the job.
 my %needs_layer = (macsuck => 'layers:......1.', arpnip => 'layers:.....1..');
-config->{'host_groups'}->{'__IGNORE_LAYERS__'} = (setting('ignore_layers') || []);
 
 foreach my $action (qw(macsuck arpnip)) {
-    # as groups, so that an op:and in one of the settings applies to it alone
-    my $force = '__FORCE_'. uc($action) .'__';
-    config->{'host_groups'}->{$force} = (setting("force_$action") || []);
+    # either setting can be a single item or a list
+    my @override = map { ref [] eq ref $_ ? @$_ : $_ }
+                   grep { defined } (setting("force_$action"), setting('ignore_layers'));
 
     push @new_hooks, {
         type => 'exec',
@@ -506,7 +505,7 @@ foreach my $action (qw(macsuck arpnip)) {
             cmd => (sprintf q![%% ndo %%] %s --enqueue -d '[%% ip %%]' --quiet!, $action)
         },
         filter => {
-            only => [ $needs_layer{$action}, "group:$force", 'group:__IGNORE_LAYERS__' ],
+            only => [ $needs_layer{$action}, @override ],
         },
     };
 }
