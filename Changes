@@ -1,3 +1,9 @@
+2.122002 - tbd
+
+  [BUG FIXES]
+
+  * #1886 fall back to the chassis description for Device Details
+
 2.122001 - 2026-12-15
 
   [ENHANCEMENTS]
