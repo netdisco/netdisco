@@ -3,6 +3,8 @@
   [BUG FIXES]
 
   * #1886 fall back to the chassis description for Device Details
+  * #1894 stop the job at its timeout when it fires in the SNMP connect
+  * #1895 claim a queued job only when no other backend has
 
 2.122001 - 2026-12-15
 
