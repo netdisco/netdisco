@@ -926,6 +926,10 @@ document.addEventListener('DOMContentLoaded', function() {
   window.addEventListener('error', function (evt) {
     // a script from another origin reports only the bare "Script error."
     if (!evt.error && evt.message === 'Script error.') return;
+    // the browser's own notice that a ResizeObserver callback changed layout
+    // and some notifications wait for the next frame; nothing failed (the
+    // Neighbors map raises it), and the browser logs it already
+    if (!evt.error && /^ResizeObserver loop /.test(evt.message || '')) return;
     nd_report_script_error(evt.message, evt.error);
   });
   window.addEventListener('unhandledrejection', function (evt) {

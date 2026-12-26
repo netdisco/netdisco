@@ -81,6 +81,29 @@ test('scriptError__a_bare_cross_origin_script_error__is_ignored', () => {
   assert.strictEqual(h.ndToastCalls.length, 0);
 });
 
+// Chrome and Firefox raise this as an error event with no error object when a
+// ResizeObserver callback changes layout; older Chrome words it as "loop limit
+// exceeded". The Neighbors map raised it on every load, so the page claimed
+// something had failed when nothing had.
+test('scriptError__the_browsers_resizeobserver_loop_notice__is_ignored', () => {
+  for (const message of [
+    'ResizeObserver loop completed with undelivered notifications.',
+    'ResizeObserver loop limit exceeded',
+  ]) {
+    const h = harness();
+    h.fireError(message, undefined);
+    assert.strictEqual(h.errorCalls.length, 0, `the browser logs "${message}" itself`);
+    assert.strictEqual(h.ndToastCalls.length, 0, `"${message}" is not a failure`);
+  }
+});
+
+test('scriptError__a_real_error_mentioning_resizeobserver__is_still_reported', () => {
+  const h = harness();
+  h.fireError('ResizeObserver loop in our handler', new Error('thrown by our code'));
+  assert.strictEqual(h.ndToastCalls.length, 1,
+    'only the browser notice, which carries no error object, is skipped');
+});
+
 test('unhandledRejection__reports_like_any_other_script_error', () => {
   const h = harness();
   h.fireRejection(new Error('rejected'));
