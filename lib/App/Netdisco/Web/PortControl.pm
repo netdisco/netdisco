@@ -32,12 +32,14 @@ sub _action_for_field {
 # but a job's subaction is read for configuration overrides first, so a name
 # such as "Studio=A" was taken as an override: refused for port_control users,
 # and written as an empty name for admins. Text that would parse that way is
-# sent as an explicit value, which carries no overrides.
+# sent as an explicit value, which carries no overrides. It is escaped to
+# ASCII because split_params_to_config decodes JSON as UTF-8 bytes, and an
+# unescaped "Café=1" would fail to parse and be read as key=value again.
 sub _as_plain_value {
     my $text = shift;
     my ($value, $overrides) = split_params_to_config($text);
     return $text if not $overrides and defined $value and $value eq $text;
-    return to_json({ value => $text });
+    return to_json({ value => $text }, { ascii => 1 });
 }
 
 ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
