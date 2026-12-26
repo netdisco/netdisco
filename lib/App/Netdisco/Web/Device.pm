@@ -8,7 +8,7 @@ use Dancer::Plugin::Auth::Extensible;
 use URI ();
 use URL::Encode 'url_params_mixed';
 use App::Netdisco::Util::Device 'match_to_setting';
-use App::Netdisco::Util::Web qw/device_display_name/;
+use App::Netdisco::Util::Web qw/device_display_name request_is_sidebar_link/;
 
 # build view settings for port connected nodes and devices
 set('connected_properties' => [
@@ -44,8 +44,10 @@ hook 'before_template' => sub {
     }
   }
 
-  # used in the device search sidebar template to set selected items
-  foreach my $opt (qw/hgroup lgroup/) {
+  # used in the device search sidebar template to set selected items, and in
+  # the Ports sidebar, which shows every port state unless the address names
+  # some (so that a link can open the tab on only the free ports, say)
+  foreach my $opt (qw/hgroup lgroup port_state/) {
       my $p = (ref [] eq ref param($opt) ? param($opt)
                                           : (param($opt) ? [param($opt)] : []));
       $tokens->{"${opt}_lkp"} = { map { $_ => 1 } @$p };
@@ -53,6 +55,11 @@ hook 'before_template' => sub {
 
   return if param('reset')
     or not var('sidebar_key') or (var('sidebar_key') ne 'device_ports');
+
+  # a link names only some options, or none, and saving it would store the
+  # rest as blank for the next visit; the form the tab then submits saves the
+  # whole view
+  return if request_is_sidebar_link('device_ports');
 
   # update cookie from params we just recieved in form submit
   my $uri = URI->new();

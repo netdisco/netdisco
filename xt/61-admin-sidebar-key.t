@@ -14,8 +14,9 @@ use Test::More 0.88;
 # the address said.
 #
 # That is why the entry links carry firstsearch=on, which is what the reports
-# menu in the layout has always done: the fold is an overwrite, so a link that
-# names no options would otherwise blank them.
+# menu in the layout has always done: the fold was an overwrite, so a link that
+# named no options blanked them. A link that names none of the options a form
+# always sends now keeps the defaults (xt/262).
 #
 # The probe route is registered here rather than reused from lib/, so the test
 # needs no database and no admin user: every real admin page is behind
@@ -83,13 +84,14 @@ subtest 'sidebar_defaults__admin_address_from_a_link__keeps_the_default' => sub 
       'a link naming no options leaves the configured default in place';
 };
 
-# Recorded rather than wanted: this is the shape of address the fold blanks,
-# and the reason the layout and the ACL manager link with firstsearch=on.
-subtest 'sidebar_defaults__admin_address_with_no_options__are_blanked' => sub {
+# This was the shape of address the fold blanked, and the reason the layout and
+# the ACL manager link with firstsearch=on. Without a radio to tell by it is a
+# link, not a form, so the default stays.
+subtest 'sidebar_defaults__admin_address_with_no_options__keeps_the_default' => sub {
     my $r = probe('');
 
-    is $r->content, 'admintask_xtsidebarprobe unset',
-      'an address naming no options at all says none is chosen';
+    is $r->content, 'admintask_xtsidebarprobe ip',
+      'an address naming no options at all leaves the configured default';
 };
 
 done_testing;

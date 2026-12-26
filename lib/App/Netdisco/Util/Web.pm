@@ -22,6 +22,7 @@ our @EXPORT_OK = qw/
   interval_to_daterange
   sql_match
   request_is_device
+  request_is_sidebar_link
   request_is_api
   request_is_api_report
   request_is_api_search
@@ -68,6 +69,29 @@ sub request_is_device {
       or
     index(request->path, uri_for('/ajax/content/device/ports')->path) == 0
   );
+}
+
+=head2 request_is_sidebar_link( $sidebar_key )
+
+The address lacks one of the options that the sidebar's form always sends
+(its selects, radios and text fields, being every option with a default other
+than C<checked>), so it came from a link rather than from the form. The
+options it leaves out are then not choices, whereas a form leaves out only the
+checkboxes that are unticked. False for a sidebar of checkboxes alone, which
+cannot tell the two apart.
+
+=cut
+
+sub request_is_sidebar_link {
+  my $key = shift or return 0;
+  my $config = setting('sidebar_defaults')->{$key} || {};
+
+  my @always_sent = grep { defined $config->{$_}->{'default'}
+                           and $config->{$_}->{'default'} ne 'checked' }
+                    keys %$config;
+
+  return 0 unless scalar @always_sent;
+  return (grep { not defined param($_) } @always_sent) ? 1 : 0;
 }
 
 =head2 request_is_api
