@@ -34,6 +34,7 @@ our @EXPORT_OK = qw/
   page_title
   pane_chrome
   pane_history_header
+  add_query_params
   escape_for_script_context
   escape_results_token
   omit_empty_columns
@@ -141,8 +142,9 @@ sub trusted_client_address {
 
   return $peer unless _is_trusted_proxy($peer);
 
-  my @chain = map { _unmapped($_) } grep { length } split m/\s*,\s*/,
-    (request->env->{HTTP_X_FORWARDED_FOR} || '');
+  my @chain = map { _unmapped($_) } grep { length }
+              map { s/^\s+//r =~ s/\s+$//r }
+              split m/,/, (request->env->{HTTP_X_FORWARDED_FOR} || '');
   return $peer unless scalar @chain;
 
   while (scalar @chain > 1 and _is_trusted_proxy($chain[-1])) {
@@ -275,6 +277,28 @@ sub password_octets {
   return $password;
 }
 
+# What this pattern captures, or an empty list:
+#   ^([^:\/.]+)[-\ :\/\.]+([^:\/.0-9]+)(\d+)?$
+# in time proportional to the length of the name
+sub _word_char_word {
+  my ($body, $digits) = $_[0] =~ m/\A(.*[^0-9])([0-9]+)?\n?\z/s or return;
+  my ($first, $separators, $second)
+    = $body =~ m/\A([^:\/.]++)([-\ :\/.]++)(.*)\z/s;
+
+  if (defined $second) {
+      # the separators take all they can, but have to leave one character
+      $second = substr $separators, -1 if not length $second;
+  }
+  elsif ($body !~ m/[:\/.]/ and length $body > 2) {
+      my ($at) = sort { $b <=> $a }
+                 map { rindex $body, $_, length($body) - 2 } '-', ' ';
+      ($first, $second) = (substr($body, 0, $at), substr($body, $at + 1)) if $at > 0;
+  }
+
+  return unless defined $second and $second =~ m/\A[^:\/.0-9]+\z/;
+  return ($first, $second, $digits);
+}
+
 =head2 sort_port( $a, $b )
 
 Sort port names of various types used by device vendors. Interface is as
@@ -293,7 +317,6 @@ sub sort_port {
     my $numeric        = qr{^([\d\.]+)$};
     my $dotted_numeric = qr{^(\d+)[:.](\d+)$};
     my $letter_number  = qr{^([a-zA-Z]+)(\d+)$};
-    my $wordcharword   = qr{^([^:\/.]+)[-\ :\/\.]+([^:\/.0-9]+)(\d+)?$}; #port-channel45
     my $netgear        = qr{^Slot: (\d+) Port: (\d+) }; # "Slot: 0 Port: 15 Gigabit - Level"
     my $ciscofast      = qr{^
                             # Word Number slash (Gigabit0/)
@@ -318,8 +341,8 @@ sub sort_port {
         @a = ($1,$2);
         push @a, split(/[:\/]/,$3);
         push @a, $4 if defined $4;
-    } elsif ($aval =~ $wordcharword) {
-        @a = ($1,$2,$3);
+    } elsif (my @words = _word_char_word($aval)) { # port-channel45
+        @a = @words;
     } else {
         @a = ($aval);
     }
@@ -336,8 +359,8 @@ sub sort_port {
         @b = ($1,$2);
         push @b, split(/[:\/]/,$3);
         push @b, $4 if defined $4;
-    } elsif ($bval =~ $wordcharword) {
-        @b = ($1,$2,$3);
+    } elsif (my @words = _word_char_word($bval)) {
+        @b = @words;
     } else {
         @b = ($bval);
     }
@@ -680,6 +703,44 @@ sub _oob_anchor {
 
 sub _escape_attr {
   return HTML::Entities::encode_entities(shift, q{<>&"'});
+}
+
+=head2 add_query_params( $uri, @params )
+
+Adds the names and values in C<@params> to the query of the L<URI> object
+C<$uri>. A value may be an array reference, for a repeated parameter, or
+undefined, for a name on its own.
+
+For names that are not in the query yet, the result is what one C<query_param>
+call for each would leave. Use this for more than a few names.
+
+=cut
+
+sub add_query_params {
+  my ($uri, @params) = @_;
+  my @query = $uri->query_form;
+  my $has_value = scalar @query;
+
+  while (my ($name, $value) = splice @params, 0, 2) {
+    my @values = (ref [] eq ref $value) ? @$value : ($value);
+
+    # URI does not read a query without any "=" as a form, so query_param()
+    # forgets the names on their own that come before the first value
+    @query = () unless $has_value;
+    $has_value ||= grep {defined} @values;
+
+    push @query, map {; _as_octets($name) => _as_octets($_) } @values;
+  }
+
+  $uri->query_form(\@query);
+}
+
+# Parameter values are decoded text, but parameter names and what is read from
+# a cookie are octets. Joined as they are, the octets would be encoded twice.
+sub _as_octets {
+  my $text = shift;
+  utf8::encode($text) if utf8::is_utf8($text);
+  return $text;
 }
 
 =head2 escape_for_script_context( $json )

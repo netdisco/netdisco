@@ -14,7 +14,6 @@ use URI ();
 use HTTP::Status ();
 use Socket6 (); # to ensure dependency is met
 use HTML::Entities (); # to ensure dependency is met
-use URI::QueryParam (); # part of URI, to add helper methods
 use URI::Escape 'uri_escape_utf8';
 use MIME::Base64 'encode_base64';
 use Path::Class 'dir';
@@ -25,6 +24,7 @@ use Storable 'dclone';
 use URI::Based;
 
 use App::Netdisco::Util::Web qw/
+  add_query_params
   escape_results_token
   interval_to_daterange
   page_title
@@ -364,7 +364,8 @@ hook 'before' => sub {
   if (param('tab') and ($key !~ m/ajax/)) {
       $key .= ('/' . param('tab'));
   }
-  $key =~ s|.*/(\w+)/(\w+)$|${1}_${2}|;
+  # anchored, and across lines
+  $key =~ s|\A.*/(\w+)/(\w+)$|${1}_${2}|s;
 
   # the admin pages are served from /admin/<task> but their sidebar options
   # are configured, and read by the sidebar templates, under admintask_<task>
@@ -372,8 +373,11 @@ hook 'before' => sub {
 
   var(sidebar_key => $key);
 
-  # trim whitespace
-  params->{'q'} =~ s/^\s+|\s+$//g if param('q');
+  # trim whitespace, one end at a time
+  if (param('q')) {
+    params->{'q'} =~ s/^\s+//;
+    params->{'q'} =~ s/\s+$//;
+  }
 
   # copy sidebar defaults into vars so we can mess about with it
   foreach my $sidebar (keys %{setting('sidebar_defaults')}) {
@@ -425,8 +429,8 @@ hook 'before_template' => sub {
 
     # current query string to all resubmit from within ajax template
     my $queryuri = URI->new();
-    $queryuri->query_param($_ => param($_))
-      for grep {$_ ne 'return_url'} keys %{params()};
+    add_query_params($queryuri, map {($_ => param($_))}
+      grep {$_ ne 'return_url'} keys %{params()});
     $tokens->{my_query} = $queryuri->query();
 
     # hide custom fields according to only/no settings
@@ -466,10 +470,8 @@ hook 'before_template' => sub {
             $tokens->{$sidebar_key} = uri_for("/$mode/$report");
         }
 
-        foreach my $col (keys %{ var('sidebar_defaults')->{$sidebar_key} }) {
-            $tokens->{$sidebar_key}->query_param($col,
-              var('sidebar_defaults')->{$sidebar_key}->{$col});
-        }
+        add_query_params($tokens->{$sidebar_key},
+          %{ var('sidebar_defaults')->{$sidebar_key} });
 
         # fix Plugin Template Variables to be only path+query
         $tokens->{$sidebar_key} = $tokens->{$sidebar_key}->path_query;
