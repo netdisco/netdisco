@@ -159,11 +159,12 @@ device_auth:
 # `````````````````````````````````````````````````````````````````````
 #compress_responses: false
 
-# list a reverse proxy on another host or in a container here if you use
-# token_acl or metrics_allow, or they decide on the proxy's address instead
-# of the client's. trust_x_remote_user needs the proxy listed too, or its
-# X-REMOTE_USER header is not used. a proxy on the same host needs nothing.
-# `````````````````````````````````````````````````````````````````````
+# list a reverse proxy on another host or in a container here. until it is
+# listed, Netdisco sees the proxy's address in place of the user's: token_acl
+# and metrics_allow refuse clients, X-REMOTE_USER (trust_x_remote_user) is not
+# used, failed logins of all users count together, and the logs record the
+# proxy. a proxy on the same host needs nothing.
+# ```````````````````````````````````````````````````````````````````````````
 #trusted_proxies:
 #  - '127.0.0.1'
 #  - '::1'

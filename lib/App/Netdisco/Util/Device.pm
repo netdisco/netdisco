@@ -3,6 +3,7 @@ package App::Netdisco::Util::Device;
 use Dancer qw/:syntax :script/;
 use Dancer::Plugin::DBIC 'schema';
 use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only/;
+use App::Netdisco::Util::Web 'logged_client_address';
 
 use List::MoreUtils ();
 use File::Spec::Functions qw(catdir catfile);
@@ -135,7 +136,7 @@ sub renumber_device {
 
     schema(vars->{'tenant'})->resultset('UserLog')->create({
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => logged_client_address(),
       event => (sprintf "Renumber device %s to %s", $ip, $new_ip),
     });
 

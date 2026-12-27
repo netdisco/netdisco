@@ -10,7 +10,7 @@ use Socket qw/inet_pton AF_INET AF_INET6/;
 use App::Netdisco::JobQueue 'jq_insert';
 use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::JobAction 'action_is_refused';
-use App::Netdisco::Util::Web 'job_client_address';
+use App::Netdisco::Util::Web qw/job_client_address logged_client_address/;
 
 sub add_job {
     my ($action, $device, $extra, $port) = @_;
@@ -49,7 +49,7 @@ sub add_job {
 
         schema(vars->{'tenant'})->resultset('UserLog')->create({
           username => session('logged_in_user'),
-          userip => scalar eval {request->remote_address},
+          userip => logged_client_address(),
           event => (sprintf $msg, ($action eq 'pingsweep' ? $h : $h->addr)),
           details => ($extra || 'no user log supplied'),
         });
@@ -184,7 +184,7 @@ ajax qr{/ajax/control/admin/(?:\w+/)?renumber} => require_role admin => sub {
 
     schema(vars->{'tenant'})->resultset('UserLog')->create({
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => logged_client_address(),
       event => (sprintf $msg, $device->addr, $newip->addr),
     });
 

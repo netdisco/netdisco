@@ -525,10 +525,16 @@ sub recorded_address {
 foreach my $name (sort keys %queueing_request) {
   is recorded_address($name, '192.0.2.20', '192.0.2.30'), '192.0.2.30',
     "${name}__forwarded_header_names_an_address__records_it";
-  is recorded_address($name, '192.0.2.20', '192.0.2.30,'), '192.0.2.20',
-    "${name}__forwarded_header_ends_in_a_comma__records_the_peer";
-  is recorded_address($name, undef, '192.0.2.30,'), '127.0.0.1',
-    "${name}__forwarded_header_ends_in_a_comma_on_a_unix_socket__records_loopback";
+  # the form requests log in by a header that only a listed proxy may send
+  is recorded_address($name, '198.51.100.9', '192.0.2.30'), '198.51.100.9',
+    "${name}__forwarded_header_from_an_unlisted_peer__records_the_peer"
+    if $queueing_request{$name}->[2] == \@api;
+  is recorded_address($name, '192.0.2.20', '192.0.2.30,'), '192.0.2.30',
+    "${name}__forwarded_header_ends_in_a_comma__records_the_address_in_it";
+  is recorded_address($name, '192.0.2.20', 'nothing,'), '192.0.2.20',
+    "${name}__forwarded_header_holds_no_address__records_the_peer";
+  is recorded_address($name, undef, 'nothing,'), '127.0.0.1',
+    "${name}__forwarded_header_holds_no_address_on_a_unix_socket__records_loopback";
   is recorded_address($name, undef), '127.0.0.1',
     "${name}__unix_socket__records_loopback";
 }

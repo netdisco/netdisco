@@ -9,7 +9,7 @@ use App::Netdisco::JobQueue qw/jq_insert jq_userlog/;
 use App::Netdisco::Util::Port qw/device_acl_by_role_check port_custom_field_check action_changes_acl/;
 use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::Configuration qw/split_params_to_config/;
-use App::Netdisco::Util::Web 'job_client_address';
+use App::Netdisco::Util::Web qw/job_client_address logged_client_address/;
 
 my %action_map = (
   'location' => 'location',
@@ -106,7 +106,7 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
             port => param('port'),
             action => $act,
             username => session('logged_in_user'),
-            userip => request->remote_address,
+            userip => logged_client_address(),
             reason => (param('reason') || 'other'),
             log => param('log'),
           });

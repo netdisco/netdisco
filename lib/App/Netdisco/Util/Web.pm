@@ -14,6 +14,7 @@ use HTML::Entities ();
 use URI ();
 use URI::QueryParam ();
 use Try::Tiny;
+use Socket qw/inet_pton AF_INET AF_INET6/;
 
 use base 'Exporter';
 our @EXPORT = ();
@@ -27,6 +28,7 @@ our @EXPORT_OK = qw/
   request_is_api_search
   trusted_client_address
   job_client_address
+  logged_client_address
   peer_is_trusted_proxy
   password_octets
   warn_forwarded_address_ignored
@@ -184,21 +186,34 @@ sub _is_trusted_proxy {
   return check_acl($address, setting('trusted_proxies')) ? true : false;
 }
 
+=head2 logged_client_address
+
+The client address to store with a log row: C<trusted_client_address>, or the
+peer that opened the connection when a trusted proxy forwarded something that
+is not an address. Returns undef outside a request.
+
+=cut
+
+sub logged_client_address {
+  return undef unless request;
+  my $address = try { trusted_client_address() };
+  return $address if defined $address
+    and (inet_pton(AF_INET, $address) or inet_pton(AF_INET6, $address));
+  return try { _socket_peer_address() };
+}
+
 =head2 job_client_address
 
-The client address to store with a job that a web or API request queues. This
-is C<< request->remote_address >>, or the peer that opened the connection when
-the forwarded header leaves that undefined.
+The client address to store with a job that a web or API request queues, as
+C<logged_client_address>.
 
 Never returns undef, because a job with no client address is one that
-C<netdisco-do> or the schedule queued. To make a security decision, use
-C<trusted_client_address>.
+C<netdisco-do> or the schedule queued.
 
 =cut
 
 sub job_client_address {
-  my $address = (request ? (request->remote_address || _socket_peer_address()) : undef);
-  return ($address || '127.0.0.1');
+  return (logged_client_address() || '127.0.0.1');
 }
 
 =head2 peer_is_trusted_proxy
