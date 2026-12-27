@@ -113,10 +113,14 @@ BEGIN {
     my $self = shift;
     $self->_build_path() unless $self->{path};
 
-    if (vars->{'tenant'} and $self->{path} !~ m{/t/}) {
+    if (vars->{'tenant'}) {
         my $path = $self->{path};
         my $base = setting('path');
         my $tenant = '/t/' . vars->{'tenant'};
+
+        # only the start counts, as a port name may hold the same text
+        my $prefix = (($base ne '/') ? $base : '') . $tenant;
+        return $path if $path =~ m{^\Q$prefix\E(?:/|$)};
 
         $tenant = ($base . $tenant) if $base ne '/';
         $tenant .= '/' if $base eq '/';
@@ -733,13 +737,14 @@ sub _tenant_is_configured {
 
 any qr{^/t/(?<tenant>[^/]+)/?$} => sub {
     my $capture = captures;
-    pass unless _tenant_is_configured($capture->{'tenant'});
+    pass if vars->{'tenant'} or not _tenant_is_configured($capture->{'tenant'});
     var tenant => $capture->{'tenant'};
     forward '/';
 };
+# one tenant for each request
 any '/t/*/**' => sub {
     my ($tenant, $path) = splat;
-    pass unless _tenant_is_configured($tenant);
+    pass if vars->{'tenant'} or not _tenant_is_configured($tenant);
     var tenant => $tenant;
     forward (join '/', '', @$path, (request->path =~ m{/$} ? '' : ()));
 };
