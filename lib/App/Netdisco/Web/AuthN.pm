@@ -192,6 +192,13 @@ sub _session_is_current {
     return ((session('logged_in_stamp') || '') eq $stamp) ? 1 : 0;
 }
 
+# The user whose valid API token came with the request, if any.
+sub _token_user {
+    my $token = request->header('Authorization') or return undef;
+    return Dancer::Plugin::Auth::Extensible::auth_provider('users')
+      ->validate_api_token($token);
+}
+
 # Whether the error page may show the details that show_errors asks for: only to a
 # user who has logged in.
 sub may_see_error_details {
@@ -474,14 +481,17 @@ swagger_path {
 get '/logout' => sub {
     my $api = ((request->accept and request->accept =~ m/(?:json|javascript)/) ? true : false);
 
+    # the before hook skips this path, so a token alone has made no session
+    my $token_user = (_session_is_current() ? undef : _token_user());
+
     # clear out API token
-    my $user = schema('netdisco')->resultset('User')
+    my $user = $token_user || schema('netdisco')->resultset('User')
       ->find({ username => session('logged_in_user')});
     $user->update({token => undef, token_from => undef})->discard_changes()
-      if $user and $user->in_storage and _session_is_current();
+      if $user and $user->in_storage and ($token_user or _session_is_current());
 
     # invalidate session cookie
-    my $username = session('logged_in_user');
+    my $username = ($token_user ? $token_user->username : session('logged_in_user'));
     session->destroy;
 
     log_login_event($username, (sprintf 'Logout (%s)', ($api ? 'API' : 'WebUI')))
