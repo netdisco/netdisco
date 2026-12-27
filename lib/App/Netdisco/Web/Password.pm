@@ -41,7 +41,13 @@ any ['get', 'post'] => '/password' => require_login sub {
           ->find({username => session('logged_in_user')});
         return _bail() if not $user;
 
-        $user->update({password => _make_password($new)});
+        # new credentials end the token, see credential_stamp
+        $user->update({
+          password => _make_password($new),
+          token => undef, token_from => undef, token_no_expire => \'false',
+        });
+        session(logged_in_stamp =>
+          App::Netdisco::Web::AuthN::credential_stamp( session('logged_in_user') ));
         var('passchange_ok' => 1);
     }
 

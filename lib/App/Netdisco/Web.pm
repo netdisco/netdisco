@@ -127,6 +127,17 @@ BEGIN {
     return $self->{path};
   };
 
+  # cookies in the older format are refused
+  *Dancer::Session::Cookie::_old_retrieve = sub { return };
+
+  # the hooks that reset_all runs, of which one clears the session, do not run
+  # while the last response is still marked as halted
+  my $reset_all = \&Dancer::SharedData::reset_all;
+  *Dancer::SharedData::reset_all = sub {
+      Dancer::SharedData::reset_response();
+      return $reset_all->(@_);
+  };
+
   # implement same_site
   # from https://github.com/PerlDancer/Dancer-Session-Cookie/issues/20
   *Dancer::Session::Cookie::_cookie_params = sub {
@@ -560,6 +571,10 @@ hook 'after' => sub {
         $r->content( to_json( $spec ) );
         header('Content-Type' => 'application/json');
     }
+
+    # the token is checked on every call, so no session cookie is needed
+    delete $r->{_cookies}->{ setting('session_name') || 'dancer.session' }
+      if vars->{'api_token_login'} or request_is_api;
 
     # instead of setting serialiser
     # and also to handle some plugins just returning undef if search fails

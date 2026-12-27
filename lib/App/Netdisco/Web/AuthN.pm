@@ -8,6 +8,8 @@ use Dancer::Plugin::Swagger;
 use App::Netdisco; # a safe noop but needed for standalone testing
 use App::Netdisco::Util::Token 'random_token';
 use App::Netdisco::Util::Web 'request_is_api';
+use Digest::SHA 'sha256_hex';
+use Encode 'encode_utf8';
 use MIME::Base64;
 use Try::Tiny;
 use URI::Based;
@@ -142,6 +144,29 @@ sub _is_tenant_api {
     return request->path =~ m{\A\Q$tenants\E[^/]+/api/} ? 1 : 0;
 }
 
+# Stands for the credentials of a user as they are stored now. Kept in the
+# session, so that a session ends when they change. Returns undef if the
+# database cannot say.
+sub credential_stamp {
+    my $username = shift;
+    my $stamp = undef;
+    try {
+        my $user = schema('netdisco')->resultset('User')->find({ username => $username });
+        $stamp = sha256_hex( encode_utf8( join "\0", 'user', $username, ($user
+          ? (map { $user->$_ // '' } qw/password ldap radius tacacs token_auth_only/)
+          : ()) ) );
+    };
+    return $stamp;
+}
+
+sub _session_is_current {
+    return 0 unless defined session('logged_in_stamp');
+    my $stamp = credential_stamp(session('logged_in_user'));
+    # a short outage of the database should not log everyone out
+    return 1 if not defined $stamp;
+    return ((session('logged_in_stamp') || '') eq $stamp) ? 1 : 0;
+}
+
 # Dancer will create a session if it sees its own cookie. For the API and also
 # various auto login options we need to bootstrap the session instead. If no
 # auth data passed, then the hook simply returns, no session is set, and the
@@ -163,10 +188,17 @@ hook 'before' => sub {
 
     # Dancer will issue a cookie to the client which could be returned and
     # cause API calls to succeed without passing token. Kill the session.
-    session->destroy if request_is_api;
+    # (the token was checked already if this is a forward of an API request)
+    return if vars->{'api_token_login'};
+    my $is_api = (request_is_api or _is_tenant_api());
+    session->destroy if $is_api;
 
     # ...otherwise, we can short circuit if Dancer reads its cookie OK
-    return if session('logged_in_user');
+    # unless the password was changed, or the user deleted, since it was made
+    if (session('logged_in_user')) {
+        return if _session_is_current();
+        session->destroy;
+    }
 
     my $delegated = _get_delegated_authn_user();
 
@@ -179,7 +211,7 @@ hook 'before' => sub {
         request->path_info('/');
     }
     # API calls must conform strictly to path and header requirements
-    elsif (request_is_api and request->header('Authorization')) {
+    elsif ($is_api and request->header('Authorization')) {
         # from the internals of Dancer::Plugin::Auth::Extensible
         my $provider = Dancer::Plugin::Auth::Extensible::auth_provider('users');
 
@@ -189,9 +221,13 @@ hook 'before' => sub {
 
         session(logged_in_user => $user->username);
         session(logged_in_user_realm => 'users');
+        # Web.pm sends no session cookie then. A var, because it outlasts the
+        # forward to an /ajax/ route, which does not look like an API request.
+        var(api_token_login => 1);
     }
     elsif ($delegated) {
         session(logged_in_user => $delegated->username);
+        session(logged_in_stamp => credential_stamp($delegated->username));
         session(logged_in_user_realm => 'users');
     }
     else {
@@ -199,7 +235,7 @@ hook 'before' => sub {
         # '/' tells the API apart by the Accept header alone, so a client that
         # sent none got the login page as HTML, with a 200 and a JSON
         # Content-Type, and took that for success.
-        return _api_unauthorized('not authorized') if request_is_api;
+        return _api_unauthorized('not authorized') if $is_api;
 
         # user has no AuthN - force to handler for '/'
         request->path_info('/');
@@ -246,6 +282,7 @@ post '/login' => sub {
                              : $delegated);
 
         session logged_in_user => $user->username;
+        session logged_in_stamp => credential_stamp($user->username);
         session logged_in_fullname => ($user->fullname || '');
         session logged_in_user_realm => ($realm || 'users');
 
@@ -327,7 +364,7 @@ get '/logout' => sub {
     my $user = schema('netdisco')->resultset('User')
       ->find({ username => session('logged_in_user')});
     $user->update({token => undef, token_from => undef})->discard_changes()
-      if $user and $user->in_storage;
+      if $user and $user->in_storage and _session_is_current();
 
     # invalidate session cookie
     session->destroy;
