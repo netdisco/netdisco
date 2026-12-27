@@ -137,6 +137,14 @@ sub permitted_by_acl {
     return true;
 }
 
+# a row has other methods than its columns, and a rule must not call those
+sub _has_property {
+  my ($item, $prop) = @_;
+  return false unless blessed $item and $item->can($prop);
+  return ($item->has_column($prop) ? true : false) if $item->can('has_column');
+  return true;
+}
+
 =head2 check_acl( $ip | $object | \%hash | \@item_list, $acl_entry | \@acl )
 
 Given an IP address, object instance, or hash, compares it to the items in
@@ -342,7 +350,7 @@ sub check_acl {
 
           # property exists, undef is allowed to match empty string
           ITEM: foreach my $item (@$things) {
-              if (blessed $item and $item->can($prop)) {
+              if (_has_property($item, $prop)) {
                   if ($neg xor
                           ((!defined eval { $item->$prop } and $match eq q{})
                            or
