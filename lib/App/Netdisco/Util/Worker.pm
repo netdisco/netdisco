@@ -10,7 +10,7 @@ use Storable 'dclone';
 use Data::Visitor::Tiny;
 
 use base 'Exporter';
-our @EXPORT = ('queue_hook');
+our @EXPORT = ('queue_hook', 'strip_bind_values');
 
 sub queue_hook {
   my ($hook, $conf) = @_;
@@ -49,6 +49,28 @@ sub queue_hook {
   jq_insert($job_spec);
 
   return 1;
+}
+
+# a database error as its first line and its statement, without the values
+sub strip_bind_values {
+  my $text = shift;
+  return $text if !defined $text or ref $text;
+
+  my ($statement, $values) = ('[for Statement "', ' with ParamValues: ');
+  my $from = index($text, $statement);
+  return $text if $from < 0;
+
+  my ($error) = split m/\n/, substr($text, 0, $from), 2;
+  $error =~ s/\s+\z//;
+
+  # a value may hold either marker, and then the statement cannot be told apart
+  my $to = index($text, $values);
+  $to = rindex($text, '"]') + 1 if $to < 0;
+  return "$error [statement not shown]"
+    if $to <= $from or index($text, $statement, $from + 1) >= 0
+       or index($text, $values, $to + 1) >= 0;
+
+  return $error .' '. substr($text, $from, $to - $from) .']';
 }
 
 true;

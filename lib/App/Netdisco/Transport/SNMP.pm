@@ -6,6 +6,7 @@ use Dancer::Plugin::DBIC 'schema';
 use App::Netdisco::Util::SNMP qw/get_communities get_mibdirs/;
 use App::Netdisco::Util::Device 'get_device';
 use App::Netdisco::Util::Permission 'acl_matches';
+use App::Netdisco::Util::Worker 'strip_bind_values';
 use App::Netdisco::Util::Snapshot qw/load_cache_for_device add_snmpinfo_aliases fixup_browser_from_aliases/;
 
 use SNMP::Info;
@@ -360,6 +361,7 @@ sub _try_connect {
                        : (ref $ex eq 'HASH') ? ($ex->{message} || $ex->{error} || join('; ', map { "$_: $ex->{$_}" } sort keys %$ex) || '(empty hashref - MCE worker killed or timed out)')
                        : "$ex";
       $err = ref($ex) || '(empty)' unless length $err;
+      $err = strip_bind_values($err);
       debug sprintf 'caught error in try_connect: %s', $err;
       undef $info;
       die "exception in SNMP - could be job timeout or crash: $err\n";

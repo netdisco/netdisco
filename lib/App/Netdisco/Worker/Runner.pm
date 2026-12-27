@@ -6,6 +6,7 @@ use Dancer::Plugin::DBIC 'schema';
 use App::Netdisco::Util::CustomFields;
 use App::Netdisco::Transport::Python ();
 use App::Netdisco::Util::Device 'get_device';
+use App::Netdisco::Util::Worker 'strip_bind_values';
 use App::Netdisco::Util::SNMPText 'reset_snmp_charsets_cache';
 use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only/;
 use aliased 'App::Netdisco::Worker::Status';
@@ -140,7 +141,7 @@ sub run_workers {
 
       # stringify: DBIx::Class dies with an object, and jq_complete stores
       # the job's log only when it is a plain string
-      my $error = "$_";
+      my $error = strip_bind_values("$_");
       debug "-> $error" if $error;
       $job->add_status( Status->error($error) );
     };
