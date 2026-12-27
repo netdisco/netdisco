@@ -1,4 +1,4 @@
-2.123000 - tbd
+2.123000 - 2026-12-27
 
   [NOTICE]
 
@@ -62,6 +62,7 @@
   * ACL Manager: deleting an ACL leaves its name on the API tokens it limits;
     those tokens are refused until given another ACL or None
   * require SNMP::Info 3.986000
+  * #1904 raise dependency minimums for the 2026-12-27 CPANSec advisories
 
   [BUG FIXES]
 
