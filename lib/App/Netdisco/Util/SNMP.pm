@@ -7,6 +7,7 @@ use Path::Class 'dir';
 use File::Spec::Functions qw/splitdir catdir catfile/;
 use MIME::Base64 'decode_base64';
 use SNMP::Info 3.985006; # Netdisco's minimum: Build.PL reads it from here
+use SNMP::Info::IEEE802dot11 ();
 use JSON::PP ();
 use Scalar::Util 'refaddr';
 
@@ -28,6 +29,11 @@ our @EXPORT_OK = qw/
   incomplete_walks_for
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
+
+# Only an integer is a valid power level. Set before any device class loads, as
+# they copy this hash.
+$SNMP::Info::IEEE802dot11::MUNGE{'dot11_cur_tx_pwr'}
+  = sub { return ($_[0] =~ m/\A-?[0-9]+\z/ ? $_[0] : 0) };
 
 =head1 NAME
 

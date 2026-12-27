@@ -17,6 +17,7 @@ use App::Netdisco::Backend::Job;
 use App::Netdisco::Transport::SNMP ();
 use App::Netdisco::Worker::Plugin::Discover::Wireless ();
 
+use Module::Load ();
 use Try::Tiny;
 use Dancer qw/:moose :script !pass/;
 
@@ -283,5 +284,46 @@ subtest 'wireless__ignored_port_in_device_ports__rows_skipped' => sub {
   is_deeply [ map { $_->{port} } @{ (ssid_upserts())[0][1] } ], [ 'wlan0', 'wlan0' ];
   is_deeply [ map { $_->{port} } @{ (chan_upserts())[0][1] } ], [ 'wlan0' ];
 };
+
+# The real SNMP::Info classes, read offline from a cache. INIT marks the class's
+# MIBs as loaded, so none are needed.
+sub offline_snmp {
+  my ($class, $levels) = @_;
+  Module::Load::load $class;
+  no strict 'refs';
+  ${"${class}::INIT"} = 1;
+  return $class->new(Offline => 1, Session => {}, AutoSpecify => 0,
+    Cache => { _dot11_cur_tx_pwr => 1, store => { dot11_cur_tx_pwr => $levels } });
+}
+
+our $level_ran = 0;
+
+# every class that takes its transmit power from SNMP::Info::IEEE802dot11
+for my $name (qw/Layer2::Aironet Layer2::LigoWave Layer2::NAP222x
+                 Layer2::Orinoco Layer2::Ubiquiti Layer3::Netscreen/) {
+  subtest "wireless__${name}_power_level_not_in_mib__stores_no_power" => sub {
+    my $class = "SNMP::Info::$name";
+    my $text = '1; ++$main::level_ran; #';
+    # interface 1 has text for a level, 2 to 9 have levels 1 to 8
+    my $snmp = offline_snmp($class,
+      { 1 => $text, (map {( $_ + 1 => $_ )} 1 .. 8), 10 => 0, 11 => 9, 12 => -1 });
+    no strict 'refs';
+    foreach my $level (1 .. 8) {
+      *{"${class}::dot11_tx_pwr_level_$level"} = sub { return { $_[1] => $level * 10 } };
+    }
+
+    is $snmp->dot11_cur_tx_pwr_raw->{1}, $text, 'the text was read';
+    is $snmp->dot11_cur_tx_pwr->{11}, 9, 'an integer above the MIB range reads as sent';
+    is $snmp->dot11_cur_tx_pwr->{12}, -1, 'a negative integer reads as sent';
+    my $power = $snmp->dot11_cur_tx_pwr_mw;
+    is $level_ran, 0, 'the text was not run';
+    is_deeply $power, { map {( $_ + 1 => $_ * 10 )} 1 .. 8 },
+      'each level in the MIB has its power, and nothing else does';
+
+    run_wireless(dot11_cur_tx_pwr_mw => $power);
+    is_deeply [ map { $_->{power} } @{ (chan_upserts())[0][1] } ], [ undef, 10 ],
+      'the channel row is kept without a power';
+  };
+}
 
 done_testing;
