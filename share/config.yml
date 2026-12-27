@@ -48,7 +48,10 @@ tacacs: {}
 radius:
   # refuse a reply that has no Message-Authenticator
   require_message_authenticator: true
-ldap: {}
+ldap:
+  opts:
+    # check the certificate of the server, for ldaps:// and StartTLS
+    verify: require
 #  servers: []
 #  user_string: 'MYDOMAIN\%USER%'
 #  base: ""
@@ -56,7 +59,6 @@ ldap: {}
 #  proxy_pass: ""
 #  opts:
 #    debug: 3
-#    verify: require
 #  # tls_opts turns StartTLS on. "{}" means no options; to set one, write
 #  # "tls_opts:" alone and indent it beneath (a line under "{}" will not load):
 #  #   tls_opts:

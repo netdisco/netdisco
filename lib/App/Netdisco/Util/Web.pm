@@ -41,7 +41,6 @@ our @EXPORT_OK = qw/
   tacacs_configured
   tacacs_unavailable
   tacacs_startup_warning
-  ldap_tls_startup_warnings
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -897,58 +896,6 @@ sub _tacacs_hosts_on_the_network {
   my @hosts = map { my %options = @$_; $options{Host} }
               grep { ref [] eq ref $_ and not @$_ % 2 } @servers;
   return grep { defined and not m/^(?:localhost|127(?:\.[0-9]+){3}|::1)$/i } @hosts;
-}
-
-=head2 ldap_tls_startup_warnings
-
-Returns the warnings the web application logs at startup when LDAP uses
-StartTLS or ldaps:// and C<verify> is not set, one per path in use, otherwise
-an empty list.
-
-=cut
-
-sub ldap_tls_startup_warnings {
-  my $conf = setting('ldap');
-  return () unless ref {} eq ref $conf and ref [] eq ref $conf->{servers};
-
-  my $opts = ref {} eq ref $conf->{opts} ? $conf->{opts} : undef;
-  my $tls_opts = ref {} eq ref $conf->{tls_opts} ? $conf->{tls_opts} : undef;
-  return () if $opts and defined $opts->{verify};
-
-  my @ldaps = grep { _ldap_server_is_ldaps($_, $opts || {}) } @{ $conf->{servers} };
-  my $uses_starttls = $tls_opts && @ldaps < @{ $conf->{servers} };
-
-  my @warnings;
-  push @warnings, _ldap_tls_warning('StartTLS', 'tls_opts', $opts)
-    if $uses_starttls and not defined $tls_opts->{verify};
-  push @warnings, _ldap_tls_warning('ldaps:// servers', 'opts', $opts)
-    if @ldaps;
-  return @warnings;
-}
-
-sub _ldap_server_is_ldaps {
-  my ($server, $opts) = @_;
-  return lc $1 eq 'ldaps' if $server =~ m{^(\w+)://};
-  return lc($opts->{scheme} // '') eq 'ldaps';
-}
-
-sub _ldap_tls_warning {
-  my ($path, $cafile_key, $has_opts) = @_;
-  # a line indented under the shipped example's "tls_opts: {}" does not load
-  my $cafile_where = $cafile_key eq 'tls_opts'
-    ? 'tls_opts (written as tls_opts: on its own line, not tls_opts: {})'
-    : $cafile_key;
-  my ($check, $leave) = $has_opts
-    ? ('add the line "verify: require" under opts', 'add "verify: none" under opts instead')
-    : ('add an "opts:" line under ldap, then the line "verify: require" under it',
-       'add an "opts:" line under ldap, then "verify: none" under it instead');
-  return "LDAP server certificates are not checked for $path: the ldap setting"
-    . ' in deployment.yml has no verify under opts. A future Netdisco release'
-    . ' ships "verify: require" under opts, and a server whose certificate fails'
-    . " the check is then skipped. To check them now, $check, and"
-    . qq{ "cafile: /path/to/ca.pem" under $cafile_where if the server's CA is not}
-    . ' in the system CA store. To keep them unchecked and silence this'
-    . " warning, $leave.";
 }
 
 1;

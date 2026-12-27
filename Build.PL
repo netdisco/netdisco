@@ -97,7 +97,7 @@ App::Netdisco::Builder->new(
     'MCE' => '1.866',
     'Net::Domain' => '3.17',
     'Net::DNS' => '1.58',
-    'Net::LDAP' => '0',
+    'Net::LDAP' => '0.68',
     'Net::OpenSSH' => '0',
     'Net::Ping' => '2.75', # is core
     'Net::Ping::External' => '0.15',

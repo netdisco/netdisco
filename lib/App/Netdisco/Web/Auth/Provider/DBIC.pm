@@ -288,6 +288,7 @@ sub match_with_ldap {
         $ldap->unbind(); # take down session
 
         return 1 unless $msg->code();
+        _log_ldap_bind_failure($conf, $server, $msg, '');
     }
 
     return undef;
@@ -295,17 +296,24 @@ sub match_with_ldap {
 
 sub _ldap_session {
     my ($conf, $server) = @_;
-    my $ldap = Net::LDAP->new($server, %{ $conf->{opts} || {} }) or return;
+    my ($ldap, $refusal);
+    my %opts = _ldap_options($conf, $server, 'opts');
+    try {
+        $ldap = Net::LDAP->new($server, %opts);
+        $refusal = ($@ || 'unknown reason') unless $ldap;
+    }
+    catch { $refusal = _without_perl_line($_) };
+    if (not $ldap) {
+        error sprintf 'LDAP connection to %s failed, server skipped: %s',
+          $server, _ldap_reason($conf, $server, $refusal, 'opts', \%opts);
+        return;
+    }
     return $ldap unless $conf->{tls_opts};
     return $ldap if $ldap->socket->isa('IO::Socket::SSL');
 
-    my %tls_opts = %{ $conf->{tls_opts} };
-    my $opts_verify = ref {} eq ref $conf->{opts} ? $conf->{opts}{verify} : undef;
-    $tls_opts{verify} = $opts_verify
-      if defined $opts_verify and not exists $tls_opts{verify};
-
+    my %tls_opts = _ldap_options($conf, $server, 'tls_opts', $opts{verify});
     my $msg = try { $ldap->start_tls(%tls_opts) } catch {
-        (my $reason = "$_") =~ s/ at \S+ line \d+\.?\s*\z//;
+        my $reason = _without_perl_line($_);
         error sprintf 'LDAP StartTLS with %s could not start, server skipped: %s'
           . ' (check tls_opts in the ldap setting)', $server, $reason;
         undef;
@@ -313,9 +321,81 @@ sub _ldap_session {
     return $ldap if $msg and not $msg->code();
 
     error sprintf 'LDAP StartTLS with %s failed, server skipped: %s',
-      $server, $msg->error() if $msg;
+      $server, _ldap_reason($conf, $server, $msg->error(), 'tls_opts', \%tls_opts) if $msg;
     $ldap->disconnect();
     return;
+}
+
+# the options under $key in the ldap setting. Net::LDAP takes any verify that it
+# does not know as none
+sub _ldap_options {
+    my ($conf, $server, $key, $default) = @_;
+    my %options = (ref {} eq ref $conf->{$key} ? %{ $conf->{$key} } : ());
+
+    my $verify = $options{verify} // $default // 'require';
+    if ($verify !~ m/\A(?:none|optional|require)\z/i) {
+        error sprintf '"verify: %s" under %s in the ldap setting is taken as require.'
+          . ' It can be none, optional or require.', $verify, $key;
+        $verify = 'require';
+    }
+    $options{verify} = $verify;
+
+    # a certificate has an IPv6 address without the brackets
+    $options{sslserver} //= $1 if $server =~ m/\[([^\]]+)\]/;
+    return %options;
+}
+
+sub _without_perl_line {
+    (my $reason = shift) =~ s/ at \S+ line \d+\.?\s*\z//;
+    return $reason;
+}
+
+# the reason, and when the server's certificate failed the check, what to set.
+# $key is where the options of this path are: opts for ldaps://, tls_opts for
+# StartTLS
+sub _ldap_reason {
+    my ($conf, $server, $reason, $key, $options) = @_;
+    return $reason
+      unless $reason =~ m/(certificate verify|hostname verification) failed/;
+    my $is_name = ($1 eq 'hostname verification');
+
+    my $from = (($key eq 'tls_opts' and defined $conf->{tls_opts}{verify}) ? 'tls_opts' : 'opts');
+    my ($host) = _ldap_host_and_port($server);
+    my $name = $options->{sslserver} // $host;
+
+    return qq{$reason. }
+      . ($is_name
+          ? qq{The server's certificate is not for "$name". Use a name from the certificate in "servers",}
+            . qq{ or set "sslserver" under $key to one, which then applies to every server.}
+          : qq{If the certificate has not expired, set "cafile: /path/to/ca.pem" under $key to the CA that signed it,}
+            . ' or add that CA to the system CA store.')
+      . qq{ To turn the check off, set "verify: none" under $from in the ldap setting.};
+}
+
+sub _ldap_host_and_port {
+    (my $host = shift) =~ s{^\w+://|/.*}{}g;
+    my $port = ($host =~ s/^([^:]+|\[.*\]):(\d+)$/$1/ ? $2 : 389);
+    return ($host, $port);
+}
+
+# a wrong password (49) is not worth an error. with TLS 1.3 a server that
+# rejects the client certificate says so here, and not at StartTLS
+sub _log_ldap_bind_failure {
+    my ($conf, $server, $msg, $kind) = @_;
+    return if not $msg->code() or $msg->code() == 49;
+
+    my $hint = '';
+    my $cert = ($conf->{tls_opts} || {})->{clientcert};
+    my $is_ldaps = ($server =~ m{^ldaps://}i or lc(($conf->{opts} || {})->{scheme} || '') eq 'ldaps');
+    # 1, 81 and 82: the connection ended, and not an answer to the bind
+    if ($cert and not $is_ldaps and grep { $msg->code() == $_ } 1, 81, 82) {
+        $hint = sprintf '. The ldap setting has "clientcert" under tls_opts: the server may have rejected'
+          . ' that certificate (with TLS 1.3 this shows up at the bind, not at StartTLS). Check with:'
+          . ' openssl s_client -connect %s:%s -starttls ldap -cert %s -key %s',
+          _ldap_host_and_port($server), $cert, ($conf->{tls_opts}{clientkey} || '');
+    }
+    error sprintf 'LDAP %sbind with %s failed: %s (%s)%s',
+      $kind, $server, $msg->error(), $msg->error_name(), $hint;
 }
 
 sub _ldap_search {
@@ -335,6 +415,8 @@ sub _ldap_search {
         else {
             $msg = $ldap->bind();
         }
+        _log_ldap_bind_failure($conf, $server, $msg,
+          (($user and $user ne 'anonymous') ? 'proxy ' : 'anonymous '));
 
         $msg = $ldap->search(
           base   => $conf->{base},

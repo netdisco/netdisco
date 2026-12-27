@@ -1,4 +1,4 @@
-[%- SET has_ldap   = (settings.ldap   AND settings.ldap.size   > 0) -%]
+[%- SET has_ldap   = (settings.ldap.servers AND settings.ldap.servers.size > 0) -%]
 [%- SET has_radius = (settings.radius AND settings.radius.size > 0) -%]
 [%- SET has_tacacs = (settings.tacacs AND settings.tacacs.size > 0) -%]
 [%- SET demo_site  = (settings.defanged_admin != 'admin') -%]
