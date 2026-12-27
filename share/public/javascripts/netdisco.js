@@ -133,6 +133,17 @@ function update_content(from, to) {
   htmx.trigger(to_form, 'submit');
 }
 
+/**
+ * Loads the pane of the tab a page opens on, by submitting that tab's sidebar
+ * form. The tab is only ever compared with an id.
+ * @param {string} tab the tag of the tab to load
+ * @returns {void}
+ */
+function nd_load_opening_tab(tab) {
+  var form = document.getElementById(tab + '_form');
+  if (form) { htmx.trigger(form, 'submit') }
+}
+
 // if any field in Search Options has content, highlight in green
 function device_form_state(field) {
   var with_val = form_inputs.filter(function (n) { return n.value != "" }).length;
@@ -1504,7 +1515,7 @@ document.addEventListener('DOMContentLoaded', function() {
       var submitEl = document.getElementById(active + '_submit');
       if (submitEl) submitEl.click();
     }
-    else htmx.trigger('#' + active + '_form', 'submit');
+    else nd_load_opening_tab(active);
   }
 
   // tenant change
