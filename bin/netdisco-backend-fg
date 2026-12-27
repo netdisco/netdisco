@@ -38,6 +38,8 @@ use App::Netdisco::Util::PostgresFloor 'warn_postgres_floor_all_tenants';
 use App::Netdisco::Util::MCE; # set $0 and parse maxworkers
 use App::Netdisco::Backend::Queues 'worker_queues';
 use App::Netdisco::Util::SNMPText 'scan_config_encoding';
+use App::Netdisco::Util::StartupWarnings qw/uplink_protection_warning name_pattern_warning/;
+use App::Netdisco::Util::DeviceAuth qw/device_auth_warnings open_credentials_warning/;
 use NetAddr::IP::Lite ':lower'; # to quench AF_INET6 symbol errors
 use Role::Tiny::With;
 
@@ -95,6 +97,14 @@ warn_postgres_floor_all_tenants(sub { warning shift });
 
 warning 'Your configuration contains text that looks garbled. Run "netdisco-do checkencoding" for details.'
   if scan_config_encoding(config());
+
+warning $_ for device_auth_warnings();
+
+if (my $message = open_credentials_warning()) {
+  warning $message;
+}
+
+warning $_ for grep { defined } (uplink_protection_warning(), name_pattern_warning());
 
 mce_flow {
   task_name    => \@task_names,

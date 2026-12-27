@@ -7,9 +7,9 @@ use Dancer::Plugin::Swagger;
 
 use App::Netdisco; # a safe noop but needed for standalone testing
 use App::Netdisco::Util::Token 'random_token';
+use App::Netdisco::Util::Web qw/request_is_api peer_is_trusted_proxy trusted_client_address/;
 use Digest::SHA 'sha256_hex';
 use Encode 'encode_utf8';
-use App::Netdisco::Util::Web qw/request_is_api peer_is_trusted_proxy trusted_client_address/;
 use MIME::Base64;
 use Socket qw/AF_INET AF_INET6 inet_pton/;
 use Try::Tiny;
@@ -190,6 +190,19 @@ sub _session_is_current {
     # a short outage of the database should not log everyone out
     return 1 if not defined $stamp;
     return ((session('logged_in_stamp') || '') eq $stamp) ? 1 : 0;
+}
+
+# Whether the error page may show the details that show_errors asks for: only to a
+# user who has logged in.
+sub may_see_error_details {
+    my $allowed = 0;
+    try {
+        my $username = session('logged_in_user');
+        $allowed = 1 if $username
+          and not (setting('no_auth') and lc $username eq 'guest')
+          and _session_is_current();
+    };
+    return $allowed;
 }
 
 # The address to log and count a login by, and whether it is certain to be the

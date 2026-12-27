@@ -28,10 +28,18 @@ device_auth:
     community: 'public'
     read: true
     write: false
+#    only: ['192.0.2.0/24']
 #  - tag: 'default_v2_for_write'
 #    community: 'private'
 #    read: false
 #    write: true
+
+# only discover devices in these networks. without this (or "only" in each
+# device_auth entry above), SNMP credentials are used for any address that a
+# neighbor or routing peer reports.
+# ````````````````````````````````````````````````````````````````````````
+#discover_only:
+#  - '192.0.2.0/24'
 
 # will be stripped from fqdn when displayed in the web UI
 # also, do not forget the leading dot.

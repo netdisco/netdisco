@@ -71,6 +71,15 @@ BEGIN {
       )->throw;
   };
 
+  # without a login, answer as if show_errors was off
+  my $render_html = \&Dancer::Error::_render_html;
+  *Dancer::Error::_render_html = sub {
+      my $self = shift;
+      return Dancer::Renderer->render_error($self->code)
+        if setting('show_errors') and not App::Netdisco::Web::AuthN::may_see_error_details();
+      return $self->$render_html(@_);
+  };
+
   # behind_proxy is documented as a setting nobody needs, since
   # Plack::Middleware::ReverseProxy is always in the stack, but a site that
   # sets it makes Dancer answer with the X-Forwarded-For header verbatim, and
@@ -652,6 +661,13 @@ get $swagger_base.'/**' => sub {
     # bookmarks link to it.
     return redirect uri_for($swagger_base)->path . '/'
       if @path == 1 and $path[0] eq 'index.html';
+
+    # this route needs no login, so answer without an error page
+    if ((grep { m/\A\.{1,2}\z/ } @path)
+        or not -f path(setting('public'), 'swagger-ui', @path)) {
+        status 'not_found';
+        return '';
+    }
 
     send_file( join '/', 'swagger-ui', @path );
 };
