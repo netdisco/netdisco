@@ -492,28 +492,22 @@ hook 'before_template' => sub {
 };
 
 # prevent Template::AutoFilter taking action on CSV output
+sub _set_auto_filter {
+    my $filter = shift;
+    my $template_engine = engine 'template';
+    return if ($template_engine->{config}->{AUTO_FILTER} || '') eq $filter;
+
+    $template_engine->{config}->{AUTO_FILTER} = $filter;
+    $template_engine->init();
+}
+# set for every page, so that a failed CSV template does not affect the next one
 hook 'before_template' => sub {
-    my $template_engine = engine 'template';
-    if (not request->is_ajax
+    my $is_csv = (not request->is_ajax
         and header('Content-Type')
-        and header('Content-Type') eq 'text/comma-separated-values' ) {
-
-        $template_engine->{config}->{AUTO_FILTER} = 'none';
-        $template_engine->init();
-    }
-    # debug $template_engine->{config}->{AUTO_FILTER};
+        and header('Content-Type') eq 'text/comma-separated-values');
+    _set_auto_filter($is_csv ? 'none' : 'html_entity');
 };
-hook 'after_template_render' => sub {
-    my $template_engine = engine 'template';
-    if (not request->is_ajax
-        and header('Content-Type')
-        and header('Content-Type') eq 'text/comma-separated-values' ) {
-
-        $template_engine->{config}->{AUTO_FILTER} = 'html_entity';
-        $template_engine->init();
-    }
-    # debug $template_engine->{config}->{AUTO_FILTER};
-};
+hook 'after_template_render' => sub { _set_auto_filter('html_entity') };
 
 # support for report api which is basic table result in json
 #
