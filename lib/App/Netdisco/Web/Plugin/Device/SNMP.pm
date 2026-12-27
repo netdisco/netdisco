@@ -15,9 +15,11 @@ use HTML::Entities 'encode_entities';
 use Module::Load ();
 use Try::Tiny;
 
-register_device_tab({ tag => 'snmp', label => 'SNMP' });
+# the same role as for downloading a snapshot
+register_device_tab({ tag => 'snmp', label => 'SNMP',
+  render_if => sub { user_has_role('admin') } });
 
-get '/ajax/content/device/snmp' => require_login sub {
+get '/ajax/content/device/snmp' => require_role admin => sub {
     my $device = try { schema(vars->{'tenant'})->resultset('Device')
                                    ->search_for_device( param('q') ) }
        or send_error('Bad Device', 404);
@@ -32,7 +34,7 @@ get '/ajax/content/device/snmp' => require_login sub {
 # the page shell compensate with an hx-headers attribute; a tree emits one
 # fetching element per node, so repeating that string there would be thousands
 # of copies of a constant.
-get '/ajax/content/device/:ip/snmptree/:base' => require_login sub {
+get '/ajax/content/device/:ip/snmptree/:base' => require_role admin => sub {
     my $device = try { schema(vars->{'tenant'})->resultset('Device')
                                          ->find( param('ip') ) }
        or send_error('Bad Device', 404);
@@ -73,7 +75,7 @@ sub _snmp_placeholder {
            encode_entities(shift);
 }
 
-ajax '/ajax/data/snmp/typeahead' => require_login sub {
+ajax '/ajax/data/snmp/typeahead' => require_role admin => sub {
     my $term = param('term') or return to_json [];
 
     my $device = param('ip');
@@ -98,7 +100,7 @@ ajax '/ajax/data/snmp/typeahead' => require_login sub {
     to_json [ sort @found ];
 };
 
-get '/ajax/content/device/:ip/snmpsearch' => require_login sub {
+get '/ajax/content/device/:ip/snmpsearch' => require_role admin => sub {
     # the search box is named term, which is also what the typeahead beside it
     # sends; str is what the tree widget this replaced used
     my $to_match = (param('term') || param('str')) or return '';
@@ -167,7 +169,7 @@ get '/ajax/content/device/:ip/snmpsearch' => require_login sub {
     return $tree .'<div id="node" hx-swap-oob="true">'. $detail .'</div>'. $icon;
 };
 
-get '/ajax/content/device/:ip/snmpnode/:oid' => require_login sub {
+get '/ajax/content/device/:ip/snmpnode/:oid' => require_role admin => sub {
     my $device = try { schema(vars->{'tenant'})->resultset('Device')
                                          ->find( param('ip') ) }
        or send_error('Bad Device', 404);
