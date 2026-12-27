@@ -41,6 +41,7 @@ use App::Netdisco::Util::Port 'device_acl_by_role_check';
 use App::Netdisco::Util::PostgresFloor 'warn_postgres_floor_all_tenants';
 use App::Netdisco::Util::SiteLocal qw/scan_shadowed_files site_local_paths/;
 use App::Netdisco::Util::SNMPText 'scan_config_encoding';
+use App::Netdisco::Util::Token 'is_old_session_key';
 
 BEGIN {
   no warnings 'redefine';
@@ -282,6 +283,10 @@ eval {
   my $skey = $sessions->find({id => 'dancer_session_cookie_key'});
   setting('session_cookie_key' => $skey->get_column('a_session')) if $skey;
 };
+warning 'The key for web sessions is in an older format and should be replaced.'
+  .' Run netdisco-deploy and update the database schema (or with Docker, update the images'
+  .' and recreate the containers), then restart netdisco-web.'
+  if is_old_session_key(setting('session_cookie_key'));
 Dancer::Session::Cookie::init(session);
 
 # workaround for https://github.com/PerlDancer/Dancer/issues/935
