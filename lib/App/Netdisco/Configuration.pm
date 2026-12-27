@@ -2,7 +2,7 @@ package App::Netdisco::Configuration;
 
 use App::Netdisco::Environment;
 use App::Netdisco::Util::DeviceAuth ();
-use App::Netdisco::Util::Configuration 'parse_params_to_config';
+use App::Netdisco::Util::Configuration qw/parse_params_to_config read_false_words_as_false/;
 use Dancer ':script';
 
 use Try::Tiny;
@@ -42,6 +42,17 @@ BEGIN {
 # bring in any configuration from NETDISCO_WITH_CONFIGURATION environment
 # can be overriden by command-line or scheduled job subaction/extra
 parse_params_to_config($ENV{NETDISCO_WITH_CONFIGURATION});
+
+# no_auth: no would otherwise switch logins off
+{
+  my $shipped = try {
+    local $YAML::XS::Boolean = 'JSON::PP';
+    YAML::XS::LoadFile( File::Spec->catfile($ENV{DANCER_CONFDIR}, 'config.yml') );
+  };
+  warning sprintf 'config: "%s" is set to a word that YAML reads as text; it is'
+    .' taken as false. Write true or false, without quotes.', $_
+    for read_false_words_as_false(config, $shipped);
+}
 
 # set up database schema config from simple config vars
 if (ref {} eq ref setting('database')) {

@@ -12,6 +12,7 @@ our @EXPORT_OK = qw/
   parse_params_to_config
   split_params_to_config
   snmp_charset_maps
+  read_false_words_as_false
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -229,6 +230,34 @@ sub merge_into_configuration {
     my $SETTINGS = config();
     $SETTINGS = Hash::Merge::Simple::merge( $SETTINGS, $newconfig );
     set($_ => $SETTINGS->{$_}) for keys %$newconfig;
+}
+
+=head2 read_false_words_as_false( \%config, \%shipped )
+
+YAML reads C<no>, C<off> and a quoted C<false> as text, which would count as
+true. For each setting that is true or false in C<%shipped> (the shipped
+C<config.yml>, loaded so that its true and false values are
+C<JSON::PP::Boolean>), such a word in C<%config> is replaced by 0.
+
+Returns the names of the settings changed, sorted.
+
+=cut
+
+sub read_false_words_as_false {
+  my ($config, $shipped) = @_;
+  my @changed = ();
+
+  foreach my $name (sort keys %{ $shipped || {} }) {
+      next unless ref $shipped->{$name} eq 'JSON::PP::Boolean';
+      my $value = $config->{$name};
+      next unless defined $value and not ref $value
+        and $value =~ m/^(?:no|off|false)$/i;
+
+      $config->{$name} = 0;
+      push @changed, $name;
+  }
+
+  return @changed;
 }
 
 true;
