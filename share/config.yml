@@ -36,14 +36,14 @@ trust_x_remote_user: false
 validate_remote_user: false
 api_token_lifetime: 3600
 allow_permanent_tokens: false
-# megabytes, 0 is no limit
-request_size_limits:
-  default: 4
-  api: 32
 login_failure_limits:
   minutes: 15
   per_address: 10
   per_account: 100
+# megabytes, 0 is no limit
+request_size_limits:
+  default: 4
+  api: 32
 tacacs: {}
 radius:
   # refuse a reply that has no Message-Authenticator
@@ -1124,6 +1124,10 @@ plugins:
 session: 'cookie'
 session_cookie_key: 'this_will_be_overridden_on_webapp_startup'
 session_same_site: 'Lax'
+# auto: only over HTTPS
+session_secure: auto
+# time without use, 0 is no limit
+session_expires: '24 hours'
 template: 'netdisco_template_toolkit'
 route_cache: true
 appname: 'Netdisco'
@@ -1135,4 +1139,4 @@ trusted_proxies:
   - '::1'
 compress_responses: true
 HTTP-Header-X-Frame-Options: 'DENY'
-HTTP-Header-Content-Security-Policy: 'frame-ancestors none;'
+HTTP-Header-Content-Security-Policy: "frame-ancestors 'none'"

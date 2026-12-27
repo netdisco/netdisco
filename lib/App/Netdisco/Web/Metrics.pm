@@ -25,20 +25,26 @@ sub _sample {
 
 if (my $metrics_path = setting('metrics_path')) {
 
-# Both restrictions below are optional, so this endpoint can be published with
-# neither. Warns rather than dies: a misconfiguration should not become an
-# outage.
-warning 'metrics_path is set with neither metrics_allow nor metrics_token,'
-      . ' so the metrics endpoint is served to anyone who can reach it'
-  unless (setting('metrics_allow') and scalar @{ setting('metrics_allow') })
-      or setting('metrics_token');
+sub metrics_allow_list {
+  my $allow = setting('metrics_allow');
+  return grep { defined and length } (ref $allow eq ref [] ? @$allow : $allow);
+}
+
+warning 'metrics_path is set, but metrics requests are refused until'
+      . ' metrics_allow or metrics_token is set too'
+  unless metrics_allow_list() or setting('metrics_token');
 
 get $metrics_path => sub {
+  my @allow = metrics_allow_list();
+  unless (@allow or setting('metrics_token')) {
+    status 403;
+    return 'Forbidden';
+  }
+
   # Optional IP range restriction
-  my $allow = setting('metrics_allow');
-  if ($allow and ref $allow eq ref []) {
+  if (@allow) {
     my $remote = trusted_client_address();
-    unless (acl_matches_only($remote, $allow)) {
+    unless (acl_matches_only($remote, \@allow)) {
       warn_forwarded_address_ignored('metrics_allow');
       status 403;
       return 'Forbidden';

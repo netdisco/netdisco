@@ -155,20 +155,30 @@ BEGIN {
   *Dancer::Session::Cookie::_cookie_params = sub {
       my $self     = shift;
       my $name     = $self->session_name;
-      my $duration = $self->_session_expires_as_duration;
+      my $secure   = setting('session_secure');
+      $secure = (request->env->{'psgi.url_scheme'} || '') eq 'https'
+        if ($secure || '') =~ m/\A\s*auto\s*\z/i;
       my %cookie   = (
           name      => $name,
           value     => $self->_cookie_value,
           path      => setting('session_cookie_path') || '/',
           domain    => setting('session_domain'),
-          secure    => setting('session_secure'),
+          secure    => $secure,
           http_only => setting("session_is_http_only") // 1,
           same_site => setting("session_same_site"),
       );
-      if ( defined $duration ) {
-          $cookie{expires} = time + $duration;
-      }
+      # no expires here: session_expires is enforced on the server, and a date
+      # would keep the cookie after the browser closes
       return %cookie;
+  };
+
+  # 0 is no limit, as in other settings, and true is the default
+  my $expires_as_duration = \&Dancer::Session::Cookie::_session_expires_as_duration;
+  *Dancer::Session::Cookie::_session_expires_as_duration = sub {
+      my $setting = setting('session_expires') or return;
+      return 86_400 if $setting eq '1';
+      my $duration = $expires_as_duration->(@_);
+      return ($duration > 0 ? $duration : undef);
   };
 }
 

@@ -54,9 +54,14 @@ device_auth:
 #  per_address: 10
 #  per_account: 100
 
-# when serving over HTTPS this should be uncommented (enabled)
-# ````````````````````````````````````````````````````````````
-#session_secure: true
+# how long a web login lasts without use (0 is no limit)
+# ``````````````````````````````````````````````````````
+#session_expires: '24 hours'
+
+# send the login cookie only over HTTPS. "auto" does so for users who reach
+# Netdisco over HTTPS; a proxy must then send "X-Forwarded-Proto: https".
+# ``````````````````````````````````````````````````````````````````````````
+#session_secure: auto
 
 # ¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸
 #
@@ -175,6 +180,7 @@ device_auth:
 # statistics. disabled by default - set a path to enable.
 # metrics_token: require "Authorization: Bearer <token>" header if set.
 # metrics_allow: restrict by source IP, same format as other netdisco ACLs.
+# at least one of the two is needed.
 # `````````````````````````````````````````````````````````````````````````
 #metrics_path: '/metrics'
 #metrics_token: 'changeme'

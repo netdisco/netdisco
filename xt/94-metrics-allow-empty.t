@@ -11,10 +11,11 @@ use File::Temp ();
 # The route carries two independent optional controls, and this file tests the
 # whole matrix rather than either one alone.
 #
-#   metrics_allow  an address list. Empty, which is the shipped default, means
-#                  any: the setting is optional, so configuring neither control
-#                  publishes the endpoint.
+#   metrics_allow  an address list. Empty is the shipped default.
 #   metrics_token  a bearer token.
+#
+# With neither, every request is refused. An empty list with a token leaves the
+# decision to the token.
 #
 # Both set is an AND, and the address check runs first, so an address outside
 # the list is refused whatever token it carries. That ordering is the reason a
@@ -64,8 +65,23 @@ test_psgi $app, sub {
   setting('metrics_allow' => []);
   setting('metrics_token' => '');
 
+  is $cb->(GET '/xt-metrics')->code, 403,
+    'metricsControls__neither_is_set__refuses';
+
+  setting('metrics_allow' => ['group:__ANY__']);
+
   is $cb->(GET '/xt-metrics')->code, 200,
-    'metricsAllow__the_shipped_empty_list__publishes_rather_than_refusing_everyone';
+    'metricsAllow__any_address__admits';
+
+  setting('metrics_allow' => '192.0.2.5');
+
+  is $cb->(GET '/xt-metrics')->code, 403,
+    'metricsAllow__a_single_item_that_excludes_the_caller__refuses';
+
+  setting('metrics_allow' => '127.0.0.1');
+
+  is $cb->(GET '/xt-metrics')->code, 200,
+    'metricsAllow__a_single_item_that_includes_the_caller__admits';
 
   # A token alone could never be reached before, because the empty list
   # refused the request first.
