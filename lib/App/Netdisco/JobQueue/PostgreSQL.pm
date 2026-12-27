@@ -374,7 +374,8 @@ sub jq_insert {
 
           if ($spec->{port}) {
               $row = schema(vars->{'tenant'})->resultset('DevicePort')
-                                             ->find($spec->{port}, $spec->{device});
+                                             # always plain text
+                                             ->find({ port => "$spec->{port}", ip => "$spec->{device}" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}
@@ -383,7 +384,7 @@ sub jq_insert {
           }
           else {
               $row = schema(vars->{'tenant'})->resultset('Device')
-                                             ->find($spec->{device});
+                                             ->find({ ip => "$spec->{device}" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}

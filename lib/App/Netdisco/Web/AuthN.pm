@@ -301,6 +301,12 @@ post '/login' => sub {
             my $want_permanent = $body->{permanent} && setting('allow_permanent_tokens');
             my $token_acl      = $body->{token_acl};
 
+            # refused, so that a token never lacks the restriction asked for
+            if ($token_acl and ref $token_acl) {
+                status(400);
+                return to_json { error => 'token_acl must be a string naming a Host Group ACL' };
+            }
+
             $user->update({
               token_from      => time,
               token_no_expire => ($want_permanent ? \"true" : \"false"),

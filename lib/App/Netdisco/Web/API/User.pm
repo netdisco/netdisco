@@ -84,6 +84,11 @@ swagger_path {
   my $username = $body->{username}
     or return send_error(to_json({ error => 'Missing username' }), 400);
 
+  # checked before the user is created
+  foreach my $field (qw/username token_acl/) {
+    send_error("$field must be a string", 400) if ref $body->{$field};
+  }
+
   my $user = schema('netdisco')->resultset('User')
     ->find_or_create({ username => $username });
 
