@@ -12,6 +12,7 @@ our @EXPORT = ();
 our @EXPORT_OK = qw/
   port_acl_service port_acl_pvid port_acl_name
   port_acl_check port_acl_by_role_check device_acl_by_role_check
+  port_custom_field_check action_changes_acl device_change_check
   get_port get_iid get_powerid
   is_vlan_subinterface port_has_phone port_has_wap
   to_speed
@@ -148,11 +149,12 @@ Will return false if these checks fail, otherwise true.
 
 sub port_acl_check {
   my ($port, $device, $user) = @_;
-  my $ip = $port->ip;
+  # the device and not its address, which has no tags, fields or properties
+  $device = get_device($port->ip) if not ref $device;
 
   # check for limits on devices
-  return false if acl_matches($ip, 'portctl_no');
-  return false unless acl_matches_only($ip, 'portctl_only');
+  return false if acl_matches($device, 'portctl_no');
+  return false unless acl_matches_only($device, 'portctl_only');
 
   return true;
 }
@@ -237,6 +239,12 @@ sub device_acl_by_role_check {
   my @roles = _user_portctl_roles($user);
   return true unless scalar @roles;
 
+  # a role may name properties of the device, which its address does not have
+  if (not ref $device) {
+      $device = get_device($device);
+      return false unless $device and $device->in_storage;
+  }
+
   foreach my $role (@roles) {
       my $acl = setting('portctl_by_role')->{$role} or next;
       return true if _role_allows_device($acl, $device);
@@ -244,6 +252,76 @@ sub device_acl_by_role_check {
 
   # assigned an unknown role or a role that does not work for this device
   return false;
+}
+
+=head2 action_changes_acl( $action )
+
+True if the job action writes a custom field, location or contact which an
+access rule reads, such as C<cf:name:value>. Every setting is searched.
+
+=cut
+
+sub action_changes_acl {
+  my $action = shift;
+  my $property = ($action =~ m/^cf_(.+)/s        ? "cf:$1"
+                : $action =~ m/^(location|contact)$/ ? $1 : undef);
+  return false if not defined $property;
+
+  my @rules = values %{ config() };
+
+  while (scalar @rules) {
+      my $rule = shift @rules;
+      if (ref [] eq ref $rule)    { push @rules, @$rule }
+      elsif (ref {} eq ref $rule) { push @rules, %$rule }
+      elsif (defined $rule and not ref $rule) {
+          return true if $rule =~ m/^!?\Q$property\E:/;
+      }
+  }
+  return false;
+}
+
+=head2 device_change_check( $device, $action, $user? )
+
+Checks if the action, such as C<location> or C<contact>, may change the device.
+
+An admin is permitted. Any other user is refused when C<action_changes_acl> is
+true for the action, and otherwise checked with C<device_acl_by_role_check>.
+
+Returns false if the request should be denied, true if OK to proceed.
+
+=cut
+
+sub device_change_check {
+  my ($device, $action, $user) = @_;
+
+  # skip user acls for netdisco-do --force jobs, as port_acl_by_role_check does
+  return true if $ENV{ND2_DO_FORCE};
+  return false unless $user;
+
+  $user = ref $user ? $user :
+    schema('netdisco')->resultset('User')
+                      ->find({ username => $user });
+  return false unless $user;
+  return true if $user->admin;
+
+  return false if action_changes_acl($action);
+  return device_acl_by_role_check($device, $user);
+}
+
+=head2 port_custom_field_check( $device, $portname, $user )
+
+Checks if a custom field of a port can be changed, which the web and API routes
+write themselves without a worker to check the port.
+
+Returns false if the port is not known, or if C<port_acl_by_role_check> does.
+
+=cut
+
+sub port_custom_field_check {
+  my ($device, $portname, $user) = @_;
+  ($device, my $port) = get_port($device, $portname);
+  return false unless $device and $port;
+  return port_acl_by_role_check($port, $device, $user);
 }
 
 =head2 port_acl_name( $port, $device?, $user? )

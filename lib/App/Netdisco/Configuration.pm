@@ -377,8 +377,10 @@ config->{'devport_vlan_limit'} =
      and not setting('devport_vlan_limit');
 delete config->{'deviceport_vlan_membership_threshold'};
 
-# portctl_native_vlan used to be called vlanctl
-config->{'portctl_native_vlan'} ||= config->{'vlanctl'};
+# portctl_native_vlan used to be called vlanctl. The new name is on as shipped,
+# so the old one can only switch it off, and never on against the new one
+config->{'portctl_native_vlan'} = false
+  if defined config->{'vlanctl'} and not config->{'vlanctl'};
 delete config->{'vlanctl'};
 
 config->{'schedule'} = config->{'housekeeping'}

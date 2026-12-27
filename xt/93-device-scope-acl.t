@@ -39,6 +39,17 @@ setting('portctl_by_role' => {
   otheronly => [$OTHER],
 });
 
+# stands in for the inventory
+{ package Test::FakeDevice;
+  sub ip { $_[0]->{ip} }
+  sub in_storage { $_[0]->{ip} ne '192.168.0.99' }
+  sub custom_fields { $_[0]->{ip} eq '192.168.0.22' ? '{"critical":"yes"}' : '{}' }
+}
+{
+  no warnings 'redefine';
+  *App::Netdisco::Util::Port::get_device = sub { bless { ip => $_[0] }, 'Test::FakeDevice' };
+}
+
 subtest 'deviceAclByRoleCheck__a_role_ACL_of_devices_and_ports__is_matched_on_the_device' => sub {
   my $user = Test::FakeUser->new(portctl_roles => ['leafonly']);
   ok  device_acl_by_role_check($IN,  $user), 'a device the role covers is allowed';
@@ -92,6 +103,14 @@ subtest 'writePaths__both_scoped_routes__consult_the_check' => sub {
     'the topology routes put each port to the by-role check';
   is scalar(() = $tp =~ m/_scope_ok\(param\('dev1'\), param\('port1'\)\)/g), 2,
     'both topology routes are guarded, not just one';
+};
+
+subtest 'deviceAclByRoleCheck__a_role_that_names_a_custom_field__reads_the_device' => sub {
+  setting('portctl_by_role')->{notcritical} = ['!cf:critical:yes'];
+  my $user = Test::FakeUser->new(portctl_roles => ['notcritical']);
+  ok  device_acl_by_role_check($IN,  $user), 'a device without the field is allowed';
+  ok !device_acl_by_role_check($OUT, $user), 'the device that has it is refused';
+  ok !device_acl_by_role_check('192.168.0.99', $user), 'an unknown device is refused';
 };
 
 done_testing;

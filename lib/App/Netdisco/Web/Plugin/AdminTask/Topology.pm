@@ -139,6 +139,9 @@ ajax '/ajax/control/admin/topology/del' => require_any_role [qw(admin port_contr
     # the portctl_uplinks guard. DBI reports "no rows" as the true "0E0"
     return '' unless 0 + ($gone || 0);
 
+    # discover sets is_uplink again if this is an uplink, so leave it until then
+    my $keep_uplink = not (user_has_role('admin') or setting('portctl_uplinks'));
+
     # re-set remote device details in affected ports
     # could fail for bad device or port names
     try {
@@ -158,7 +161,7 @@ ajax '/ajax/control/admin/topology/del' => require_any_role [qw(admin port_contr
               remote_port => undef,
               remote_type => undef,
               remote_id   => undef,
-              is_uplink   => \"false",
+              ($keep_uplink ? () : (is_uplink => \"false")),
               manual_topo => \"false",
             });
 
@@ -170,7 +173,7 @@ ajax '/ajax/control/admin/topology/del' => require_any_role [qw(admin port_contr
               remote_port => undef,
               remote_type => undef,
               remote_id   => undef,
-              is_uplink   => \"false",
+              ($keep_uplink ? () : (is_uplink => \"false")),
               manual_topo => \"false",
             });
         });

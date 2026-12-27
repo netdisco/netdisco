@@ -163,6 +163,8 @@ for the details.
 # so such a loop is one rule away.
 our %IN_GROUP;
 
+my $MAPPED_IPV4 = NetAddr::IP::Lite->new('::ffff:0:0/96');
+
 sub check_acl {
   my ($things, $config) = @_;
   return false unless defined $things and defined $config;
@@ -200,6 +202,12 @@ sub check_acl {
   return true if $real_ip and $find and not $all;
 
   my $addr = NetAddr::IP::Lite->new($real_ip);
+  # the IPv4 address inside an IPv4-mapped one (::ffff:192.0.2.1), so that
+  # IPv4 rules apply to it as well
+  my $mapped = undef;
+  if ($addr and $addr->bits == 128 and $MAPPED_IPV4->contains($addr)) {
+      $mapped = NetAddr::IP::Lite->new(join '.', unpack 'C4', substr $addr->aton, 12);
+  }
   my $name = undef; # only look up once, and only if qr// is used
   my $ropt = { retry => 1, retrans => 1, udp_timeout => 1, tcp_timeout => 2 };
   my $qref = ref qr//;
@@ -212,7 +220,7 @@ sub check_acl {
           # if no IP addr, cannot match its dns
           next RULE unless $addr;
 
-          $name = ($name || hostname_from_ip($addr->addr, $ropt) || '!!none!!');
+          $name = ($name || hostname_from_ip(($mapped || $addr)->addr, $ropt) || '!!none!!');
           if ($name =~ $rule) {
             return true if not $all;
           }
@@ -289,7 +297,7 @@ sub check_acl {
                   if ($neg xor
                           ((!defined $cf->{$prop} and $match eq q{})
                           or
-                          (defined $cf->{$prop} and ref $cf->{$prop} eq q{} and $cf->{$prop} =~ m/^$match$/)) ) {
+                          (defined $cf->{$prop} and ref $cf->{$prop} eq q{} and $cf->{$prop} =~ m/^(?:$match)\z/)) ) {
                     return true if not $all;
                     $found = true;
                     last ITEM;
@@ -338,7 +346,7 @@ sub check_acl {
                   if ($neg xor
                           ((!defined eval { $item->$prop } and $match eq q{})
                            or
-                           (defined eval { $item->$prop } and ref $item->$prop eq q{} and $item->$prop =~ m/^$match$/)) ) {
+                           (defined eval { $item->$prop } and ref $item->$prop eq q{} and $item->$prop =~ m/^(?:$match)\z/)) ) {
                     return true if not $all;
                     $found = true;
                     last ITEM;
@@ -348,7 +356,7 @@ sub check_acl {
                   if ($neg xor
                           ((!defined $item->{$prop} and $match eq q{})
                            or
-                           (defined $item->{$prop} and ref $item->{$prop} eq q{} and $item->{$prop} =~ m/^$match$/)) ) {
+                           (defined $item->{$prop} and ref $item->{$prop} eq q{} and $item->{$prop} =~ m/^(?:$match)\z/)) ) {
                     return true if not $all;
                     $found = true;
                     last ITEM;
@@ -404,38 +412,29 @@ sub check_acl {
           # if no IP addr, cannot match IP range
           next RULE unless $addr;
 
-          if ($rule =~ m/:/) {
-              next RULE if $addr->bits != 128 and not $all;
+          my $is_v6 = ($rule =~ m/:/);
+          my $test  = ((not $is_v6 and $mapped) ? $mapped : $addr);
+          my $bits  = ($is_v6 ? 128 : 32);
+          next RULE if $test->bits != $bits and not $all;
 
-              $first = hex $first;
-              $last  = hex $last;
+          ($first, $last) = (hex $first, hex $last) if $is_v6;
+          (my $header = $rule) =~ s/[:.][^:.]+$//;
 
-              (my $header = $rule) =~ s/:[^:]+$/:/;
-              foreach my $part ($first .. $last) {
-                  my $ip = NetAddr::IP::Lite->new($header . sprintf('%x',$part) . '/128')
-                    or next;
-                  if ($neg xor ($ip == $addr)) {
-                    return true if not $all;
-                    next RULE;
-                  }
-              }
-              return false if (not $neg and $all);
-              return true if ($neg and not $all);
+          # the whole range decides, and only then is the rule negated
+          my $in_range = false;
+          foreach my $part ($first .. $last) {
+              my $ip = NetAddr::IP::Lite->new($is_v6
+                ? sprintf('%s:%x/128', $header, $part) : "${header}.${part}/32") or next;
+              next unless $ip == $test;
+              $in_range = true;
+              last;
+          }
+
+          if ($neg xor $in_range) {
+            return true if not $all;
           }
           else {
-              next RULE if $addr->bits != 32 and not $all;
-
-              (my $header = $rule) =~ s/\.[^.]+$/./;
-              foreach my $part ($first .. $last) {
-                  my $ip = NetAddr::IP::Lite->new($header . $part . '/32')
-                    or next;
-                  if ($neg xor ($ip == $addr)) {
-                    return true if not $all;
-                    next RULE;
-                  }
-              }
-              return false if (not $neg and $all);
-              return true if ($neg and not $all);
+            return false if $all;
           }
           next RULE;
       }
@@ -448,9 +447,10 @@ sub check_acl {
 
       my $ip = NetAddr::IP::Lite->new($rule)
         or next RULE;
-      next RULE if $ip->bits != $addr->bits and not $all;
+      my $test = (($mapped and $ip->bits == 32) ? $mapped : $addr);
+      next RULE if $ip->bits != $test->bits and not $all;
 
-      if ($neg xor ($ip->contains($addr))) {
+      if ($neg xor ($ip->contains($test))) {
         return true if not $all;
       }
       else {

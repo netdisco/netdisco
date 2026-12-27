@@ -227,11 +227,17 @@ sub jq_defer {
 
   # the deferrable_actions setting exists as a workaround to this behaviour
   # should it be needed by any action (that is, per-device action but
-  # do not increment deferrals count and simply try to run again).
+  # do not increment deferrals count and simply try to run again).
+
+  # a change that a user asked for is different: it needs the write community,
+  # which says nothing of whether the device can be polled. it is not counted,
+  # and so ends in an error, as nothing else would stop it from being retried.
+  my $is_change = scalar grep { $job->action eq $_ }
+    qw/contact location portcontrol portname power vlan/;
 
   try {
     schema(vars->{'tenant'})->resultset('DeviceSkip')->txn_do_locked(EXCLUSIVE, sub {
-      if ($job->device
+      if ($job->device and not $is_change
           and not scalar grep { $job->action eq $_ }
                               @{ setting('deferrable_actions') || [] }) {
 
@@ -247,9 +253,11 @@ sub jq_defer {
         ->search({ job => $job->id }, { for => 'update' })
         ->update({
             device => $job->device, # if job had alias this sets to canonical
-            status => 'queued',
-            backend => undef,
-            started => undef,
+            ($is_change ? (
+              status => 'error', finished => \'LOCALTIMESTAMP',
+            ) : (
+              status => 'queued', backend => undef, started => undef,
+            )),
             log => $job->log,
         });
     });

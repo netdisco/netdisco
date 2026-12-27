@@ -10,7 +10,7 @@ use App::Netdisco::JobQueue 'jq_insert';
 use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::Web 'job_client_address';
 use App::Netdisco::Util::DNS 'ipv4_from_hostname';
-use App::Netdisco::Util::Port qw/device_acl_by_role_check/;
+use App::Netdisco::Util::Port qw/device_acl_by_role_check port_custom_field_check action_changes_acl/;
 use NetAddr::IP::Lite;
 use Try::Tiny;
 
@@ -251,6 +251,11 @@ swagger_path {
       if ($scoped) {
           send_error('Device is outside your port control role', 403)
             unless device_acl_by_role_check($job->{device}, logged_in_user);
+          send_error('The field is used in an access rule, so only an admin can change it', 403)
+            if action_changes_acl($job->{action});
+          send_error('Port is outside your port control role', 403)
+            if $job->{port}
+               and not port_custom_field_check($job->{device}, $job->{port}, logged_in_user);
       }
 
       $job->{username} = session('logged_in_user');
