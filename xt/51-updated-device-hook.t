@@ -3,7 +3,13 @@
 use strict; use warnings;
 no warnings 'once'; # local *glob = sub {} overrides below are single-use by design
 
-BEGIN { $ENV{DANCER_ENVDIR} = '/dev/null'; }
+our @COMMANDS;
+BEGIN {
+  $ENV{DANCER_ENVDIR} = '/dev/null';
+  # before the workers compile, so that a command in backticks is recorded here
+  # and not started
+  *CORE::GLOBAL::readpipe = sub { push @COMMANDS, "@_"; return '' };
+}
 
 use Test::More 0.88;
 use Test::File::ShareDir::Dist { 'App-Netdisco' => 'share/' };
@@ -21,6 +27,10 @@ use aliased 'App::Netdisco::Worker::Status';
 
 use Try::Tiny;
 use Dancer qw/:moose :script !pass/;
+use File::Path 'make_path';
+use File::Slurper 'write_binary';
+use File::Spec::Functions 'catfile';
+use File::Temp ();
 
 # configure logging to force console output
 my $CONFIG = config();
@@ -258,6 +268,41 @@ subtest 'updated_device_hook__ports_skipped__ports_count_as_unchanged' => sub {
   is($changed, 0, 'skipped ports do not set device_changed');
   is_deeply([ map { $_->{descr} } @{ vars->{'hook_data'}{'ports'} } ], [ 'old description' ],
     'hook payload ports are the stored rows');
+};
+
+# a model the product table does not know is looked up in a netdisco-mibs report
+sub discover_unknown_model {
+  my ($home, $report) = @_;
+  my $tmp = File::Temp->newdir();
+  my $mibhome = catfile("$tmp", $home);
+  make_path(catfile($mibhome, 'EXTRAS', 'reports'));
+  write_binary(catfile($mibhome, 'EXTRAS', 'reports', 'all_leafs_only'), $report)
+    if defined $report;
+
+  local config->{'mibhome'} = $mibhome;
+  local *DBIx::Class::ResultSet::find = sub { return undef };
+  @COMMANDS = ();
+  my ($job) = run_discover_properties(
+    snmp => { id => '.1.3.6.1.4.1.99999.7', model => 'unknown' });
+  is($job->status, 'done', 'discover completes') or diag $job->log;
+  is_deeply(\@COMMANDS, [], 'no command is run');
+  return $job->device->model;
+}
+
+subtest 'model_lookup__product_only_in_report__sets_its_leaf' => sub {
+  my $report = "99999,vendor\n99999.7,switchSeven\n99999.7.1,part\n99999.71,other\n1.99999.7,inner\n";
+  is(discover_unknown_model('mibs', $report), 'switchSeven', 'only the whole OID matches');
+  is(discover_unknown_model(q{it's $HOME; "mibs"}, $report), 'switchSeven',
+    'as it does with shell characters in mibhome');
+};
+
+subtest 'model_lookup__report_lists_the_oid_twice__keeps_both_leafs' => sub {
+  is(discover_unknown_model('mibs', "99999.7,first\n99999.7,second\n"), "first\nsecond");
+};
+
+subtest 'model_lookup__no_match_or_no_report__keeps_the_model' => sub {
+  is(discover_unknown_model('mibs', "99999.8,other\n"), 'unknown', 'no match');
+  is(discover_unknown_model('mibs'), 'unknown', 'no report');
 };
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

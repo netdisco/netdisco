@@ -28,6 +28,15 @@ sub _folded_name {
     return $name;
 }
 
+# the same as split /\s*,\s*/, in time proportional to the length
+sub _split_on_commas {
+    my @parts = split /,/, shift, -1;
+    s/\s+\z// for @parts[0 .. $#parts - 1];
+    s/\A\s+// for @parts[1 .. $#parts];
+    pop @parts while @parts and not length $parts[-1];
+    return @parts;
+}
+
 # resolve the caller's "fields" into a SELECT list, or nothing at all if it
 # names anything which is not a selectable Device column
 sub _requested_fields {
@@ -37,7 +46,7 @@ sub _requested_fields {
     my %canonical = map {(_folded_name($_) => $_)} @selectable, $AUTH_TAG_FIELD;
 
     my @asked = $fields eq 'all' ? @selectable
-              : $fields          ? split(/\s*,\s*/, $fields)
+              : $fields          ? _split_on_commas($fields)
               :                    @DEFAULT_FIELDS;
 
     my $want_tag = List::MoreUtils::any { $_ eq $AUTH_TAG_FIELD } @asked;
@@ -141,7 +150,9 @@ get '/ajax/content/search/device' => require_login sub {
     $rs_columns = $rs_columns->columns( $select->{columns} );
     $rs_columns = $rs_columns->search(undef, {
       join => 'community',
-      '+columns' => [{ device_auth_tag => 'community.snmp_auth_tag_read' }],
+      # not the tag of an entry that has only a community
+      '+columns' => [{ device_auth_tag =>
+        \'CASE WHEN community.snmp_auth_tag_read = me.snmp_comm THEN NULL ELSE community.snmp_auth_tag_read END' }],
     }) if $select->{want_tag};
 
     my $rs;
@@ -186,7 +197,7 @@ get '/ajax/content/search/device' => require_login sub {
     my %seen = ();
     @results = grep { ! $seen{$_->{ip}}++ } @results;
 
-    # flatten device serial, device chassis_id, and module serial(s), and deduplicate
+    # flatten device serial, device chassis_id, and module serial(s), and deduplicate
     map {$_->{module_serials} = [ List::MoreUtils::uniq
                                   sort
                                   grep {length}

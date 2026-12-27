@@ -1,4 +1,67 @@
-2.122002 - tbd
+2.123000 - tbd
+
+  [NOTICE]
+
+  * This is a security release. Some changes need action BEFORE you upgrade.
+    Read the Release Notes first:
+    https://github.com/netdisco/netdisco/wiki/Release-Notes
+
+  [NEW FEATURES]
+
+  * Job queue: nonadmin_job_limit, and refuse a second copy of a waiting job
+  * Discover: neighbor_queue_limit, and poll known devices before new ones
+  * SSH collector: ssh_reply_limit
+  * Web: request_size_limits
+  * Backend: workers.memory_limit
+  * Login: login_failure_limits
+  * RADIUS: check replies with Message-Authenticator, and refuse one without
+    it (require_message_authenticator)
+  * checksitelocal: report table columns that name no render
+  * netdisco-do: password action sets a random password for a user (-p admin
+    creates an administrator)
+
+  [ENHANCEMENTS]
+
+  * Sessions: netdisco-deploy replaces a session cookie key in the older
+    format
+  * Delegated logins: refuse cross-site requests that change something
+  * ACL Editor: write routes need X-Requested-With
+  * Sessions: end a user's sessions and API token when the password or login
+    method changes
+  * API: responses no longer set a session cookie
+  * Sessions: refuse cookies in a format Netdisco no longer writes
+  * Jobs: refuse some setting overrides from the web and API
+  * API: accept only strings for username and token_acl
+  * Port control: location and contact changes need a discovered device and
+    are checked in the backend
+  * Port control: netdisco-do location and contact need --force
+  * Port control: only an admin changes a field, location or contact that an
+    access rule reads
+  * Manual topology: removing a link keeps the uplink mark unless an admin
+    does it
+  * SNMP: tag a community-only device_auth entry community_1, community_2 and
+    so on
+  * SNMP tab: for admins only
+  * Job log: a database error names the statement without its values
+  * Discover: delete_duplicate_serials also needs the same vendor and model
+  * Login: use X-REMOTE_USER only from trusted_proxies
+  * TACACS+: warn at startup when the server is on another host
+  * API page: load the specification from this server only
+  * Device search, manual topology, IP Inventory: the address fields take
+    addresses, not host names
+  * Node search, job queue API: time limit for host name lookups
+  * IP Inventory: "List IP's Never Seen" needs a subnet of /16 or smaller
+  * Backend: warn at startup about settings to review
+  * Web: show_errors gives the detailed error page to logged-in users only
+  * LDAP: check server certificates by default (verify: require)
+  * Sessions: session_secure is auto and session_expires is 24 hours by
+    default
+  * Metrics: metrics_path needs metrics_allow or metrics_token
+  * Custom fields: without the admin or api_admin role, refuse a write to a
+    field with snmp_object, or outside the field's no and only lists
+  * ACL Manager: deleting an ACL leaves its name on the API tokens it limits;
+    those tokens are refused until given another ACL or None
+  * require SNMP::Info 3.986000
 
   [BUG FIXES]
 
@@ -6,6 +69,58 @@
   * #1894 stop the job at its timeout when it fires in the SNMP connect
   * #1895 claim a queued job only when no other backend has
   * #1900 keep port names, locations and contacts containing = as typed
+  * API: tenant URLs accept a token on their own
+  * Discover: routing peers obey discover_neighbors, discover_routed_neighbors
+    and skip_neighbors
+  * Jobs: name=false in a short form override means 0
+  * MIBs: discover, loadmibs and netdisco-deploy read MIB files without a
+    shell
+  * Hooks: an HTTP hook without a body sends the event as it is
+  * Wireless: a transmit power level that is not an integer reads as 0
+  * Ports tab: look up port VLANs in a plain hash
+  * Port control: portctl_no and portctl_only honor tag, custom field and
+    property rules
+  * ACLs: negated ranges, alternatives and IPv4-mapped addresses match what
+    they say
+  * Custom fields: a port field is subject to the user's port control role
+  * Port control: vlanctl: false switches native VLAN changes off
+  * Port control: a change that cannot connect ends in an error at once
+  * SNMP: device_auth entries with read: false or write: false are not used
+    for that
+  * SNMP: snmpforce_v1, _v2 and _v3 apply to every connection attempt
+  * SNMP: clear stored communities once a device answers to SNMPv3
+  * SNMP: VRF names with a percent sign work in community names
+  * Database: psql and Python worklets use the TLS options of the DSN
+  * Discover: check the address before renumbering a device
+  * User log: record an address that can be trusted, and a logout only for a
+    logged-in session
+  * Login: an exact match of the username wins
+  * Login: return_url stays on this server
+  * Login: passwords can have any Unicode character
+  * Tables: escape cells from JSON rows unless the column says "render":"raw"
+  * Web: compare the tab in the address bar only with the tabs of the page
+  * CSV export: keep HTML escaping on after an export fails
+  * Tenants: links are right for a port name that contains /t/
+  * Tenants: a request can name one tenant only
+  * Orphaned Devices: visit each device once
+  * Web: handle long request text in time proportional to its length
+  * Jobs: start no further workers when a job reaches its time limit
+  * Web: quote 'none' in the Content-Security-Policy header
+  * Access lists: a property rule reads only a column of the device or port
+    (reported by Kai Randles)
+  * Logs: the port log, user log and job rows record the address that
+    trusted_proxies allows
+  * User Management: saving a user keeps the ACL of their API token when it is
+    not in the list
+  * ACL Manager: renaming an ACL in the default tenant renames it for the API
+    tokens it limits
+  * Metrics: a backslash, double quote or line feed in a label value is
+    written escaped
+  * SNMP browser: the Filter chosen for a node is applied only when the list
+    offers it
+  * API: /logout called with an API token and no session clears that token
+  * Configuration: no, off and a quoted false are read as false for a true or
+    false setting, with a warning
 
 2.122001 - 2026-12-15
 

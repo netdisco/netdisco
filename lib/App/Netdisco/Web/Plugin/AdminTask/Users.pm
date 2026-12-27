@@ -8,6 +8,7 @@ use Dancer::Plugin::Passphrase;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::Token 'random_token';
+use App::Netdisco::Util::Web 'password_octets';
 use List::MoreUtils 'uniq';
 use Digest::MD5 ();
 
@@ -24,7 +25,7 @@ sub _sanity_ok {
 }
 
 sub _make_password {
-  my $pass = (shift || passphrase->generate_random);
+  my $pass = password_octets(shift || passphrase->generate_random);
   if (setting('safe_password_store')) {
       return passphrase($pass)->generate;
   }
@@ -110,6 +111,12 @@ ajax '/ajax/control/admin/users/update' => require_role setting('defanged_admin'
         ->find({username => param('username')});
       return unless $user;
 
+      # new credentials end a token as they do the sessions, see credential_stamp
+      my $method = param('auth_method') || '';
+      my $new_password = (param('password') and param('password') ne '********');
+      my $new_method = ($user->token_auth_only
+        or scalar grep { ($user->$_ ? 1 : 0) != ($method eq $_ ? 1 : 0) } qw/ldap radius tacacs/);
+
       $user->update({
         fullname => param('fullname'),
 
@@ -118,12 +125,18 @@ ajax '/ajax/control/admin/users/update' => require_role setting('defanged_admin'
           ldap => \'false', radius => \'false', tacacs => \'false',
           token_auth_only  => \'true',
           token_no_expire  => (param('auth_method') eq 'permanent_token' ? \"true" : \"false"),
-          token_acl        => (param('token_acl') || undef),
+          # kept when the form has no such field
+          (defined param('token_acl')
+            ? (token_acl => (param('token_acl') || undef)) : ()),
+          # a permanent token is always a new one
+          ($user->token_auth_only ? () : (token => undef, token_from => undef)),
         ) : (
           token_auth_only => \'false',
           token_no_expire => \"false",
-          token_acl       => undef,
-          ((param('password') and param('password') ne '********')
+          # kept with a token that is kept, which it restricts
+          (($new_password or $new_method)
+            ? (token => undef, token_from => undef, token_acl => undef) : ()),
+          ($new_password
             ? (password => _make_password(param('password')))
             : ()),
           (param('auth_method') ? (
@@ -143,6 +156,11 @@ ajax '/ajax/control/admin/users/update' => require_role setting('defanged_admin'
         note => param('note'),
       });
     });
+
+    # the session of an admin who changed their own password goes on
+    session(logged_in_stamp =>
+      App::Netdisco::Web::AuthN::credential_stamp( session('logged_in_user') ))
+      if (session('logged_in_user') || '') eq param('username');
 
     return '';
 };

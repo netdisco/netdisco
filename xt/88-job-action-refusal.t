@@ -36,7 +36,7 @@ sub queued_for {
 
 subtest 'actionIsRefused__a_refused_worker__returns_true' => sub {
   ok action_is_refused($_), "$_ is refused" for qw/
-    hook scheduler psql getapikey dumpconfig dumpinfocache show
+    hook scheduler psql getapikey password dumpconfig dumpinfocache show
   /;
   ok action_is_refused('hook::exec'), 'a namespace under a refused action is refused';
   ok action_is_refused('HOOK'),       'the check is case insensitive';
@@ -76,6 +76,13 @@ subtest 'apiQueue__the_refusal__is_applied_before_the_insert' => sub {
   cmp_ok $guard, '>', -1, 'the submitted action is put to the refusal';
   cmp_ok $insert, '>', -1, 'and the route still inserts';
   cmp_ok $guard, '<', $insert, 'the refusal comes first';
+};
+
+# the database cuts text at a null character, so what follows one is not kept
+subtest 'actionIsRefused__a_null_character__returns_true' => sub {
+  ok action_is_refused($_), 'refused'
+    for "psql\0", "psql\0x", "\0", "scheduler\0::x", "discover\0";
+  is queued_for("psql\0x"), 0, 'and add_job queues nothing';
 };
 
 done_testing;

@@ -48,7 +48,7 @@ App::Netdisco::Builder->new(
     'App::local::lib::helper' => '0.07',
     'Archive::Extract' => '0',
     'Archive::Tar' => '3.10',
-    'Authen::Radius' => '0',
+    'Authen::Radius' => '0.37',
     'CGI::Expand' => '2.05',
     'Clone' => '0.53',
     'Command::Runner' => 0,
@@ -98,7 +98,7 @@ App::Netdisco::Builder->new(
     'MCE' => '1.866',
     'Net::Domain' => '3.17',
     'Net::DNS' => '1.58',
-    'Net::LDAP' => '0',
+    'Net::LDAP' => '0.68',
     'Net::OpenSSH' => '0',
     'Net::Ping' => '2.75', # is core
     'Net::Ping::External' => '0.15',

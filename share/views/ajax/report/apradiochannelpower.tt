@@ -5,9 +5,9 @@
   "ajax": "[% uri_for("/ajax/content/report/apradiochannelpower/data") | html_entity %]",
   "order": [[0,"asc"]],
   "columns": [
-    {"data":"ip","visible":false},
-    {"data":"dns","visible":false},
-    {"data":"device_name","visible":false},
+    {"data":"ip","visible":false,"render":"escape"},
+    {"data":"dns","visible":false,"render":"escape"},
+    {"data":"device_name","visible":false,"render":"escape"},
     {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data"}},
     {"data":"port_name","render":"escape"},
     {"data":"descr","render":"escape"},

@@ -28,19 +28,40 @@ device_auth:
     community: 'public'
     read: true
     write: false
+#    only: ['192.0.2.0/24']
 #  - tag: 'default_v2_for_write'
 #    community: 'private'
 #    read: false
 #    write: true
+
+# only discover devices in these networks. without this (or "only" in each
+# device_auth entry above), SNMP credentials are used for any address that a
+# neighbor or routing peer reports.
+# ````````````````````````````````````````````````````````````````````````
+#discover_only:
+#  - '192.0.2.0/24'
 
 # will be stripped from fqdn when displayed in the web UI
 # also, do not forget the leading dot.
 # ```````````````````````````````````````````````````````
 #domain_suffix: ['.example.com']
 
-# when serving over HTTPS this should be uncommented (enabled)
+# failed logins to allow in this many minutes, for one user from one address,
+# and for one user from all addresses (0 is no limit)
 # ````````````````````````````````````````````````````````````
-#session_secure: true
+#login_failure_limits:
+#  minutes: 15
+#  per_address: 10
+#  per_account: 100
+
+# how long a web login lasts without use (0 is no limit)
+# ``````````````````````````````````````````````````````
+#session_expires: '24 hours'
+
+# send the login cookie only over HTTPS. "auto" does so for users who reach
+# Netdisco over HTTPS; a proxy must then send "X-Forwarded-Proto: https".
+# ``````````````````````````````````````````````````````````````````````````
+#session_secure: auto
 
 # ¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸.·´¯`·.¸¸
 #
@@ -90,6 +111,12 @@ device_auth:
 # ```````````````````````````````````````````````````````````````
 #workers:
 #  tasks: 'AUTO * 2'
+#  memory_limit: 2048
+
+# most new neighbors that one device can queue for discovery at a time. a
+# cable modem headend may need more. (0 is no limit)
+# ```````````````````````````````````````````````````````````````````````
+#neighbor_queue_limit: 500
 
 # number of parallel DNS queries for node names
 # `````````````````````````````````````````````
@@ -132,10 +159,12 @@ device_auth:
 # `````````````````````````````````````````````````````````````````````
 #compress_responses: false
 
-# list a reverse proxy on another host or in a container here if you use
-# token_acl or metrics_allow, or they decide on the proxy's address instead
-# of the client's. a proxy on the same host needs nothing.
-# `````````````````````````````````````````````````````````````````````
+# list a reverse proxy on another host or in a container here. until it is
+# listed, Netdisco sees the proxy's address in place of the user's: token_acl
+# and metrics_allow refuse clients, X-REMOTE_USER (trust_x_remote_user) is not
+# used, failed logins of all users count together, and the logs record the
+# proxy. a proxy on the same host needs nothing.
+# ```````````````````````````````````````````````````````````````````````````
 #trusted_proxies:
 #  - '127.0.0.1'
 #  - '::1'
@@ -152,6 +181,7 @@ device_auth:
 # statistics. disabled by default - set a path to enable.
 # metrics_token: require "Authorization: Bearer <token>" header if set.
 # metrics_allow: restrict by source IP, same format as other netdisco ACLs.
+# at least one of the two is needed.
 # `````````````````````````````````````````````````````````````````````````
 #metrics_path: '/metrics'
 #metrics_token: 'changeme'

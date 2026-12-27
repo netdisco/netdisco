@@ -245,4 +245,21 @@ subtest 'get_datatables_data__every_column_a_shipped_report_sends__resolves' => 
     }
 };
 
+subtest 'get_datatables_data__indexes_with_gaps_or_words__reads_only_the_numbers' => sub {
+    # an endless loop here would otherwise hang the suite
+    local $SIG{ALRM} = sub { die "still looping\n" };
+    alarm 20;
+    my $params = params_for( columns => [qw/username event/], search => 'admin' );
+    $params->{'columns'}{'x'} = { data => 'details', searchable => 'true' };
+    $params->{'columns'}{'7'} = { data => 'details', searchable => 'true' };
+    $params->{'order'}{'x'}   = { column => 1, dir => 'asc' };
+    $params->{'order'}{'5'}   = { column => 1, dir => 'desc' };
+    my $sql = eval { sql_for( userlog_rs(), $params ) };
+    alarm 0;
+
+    is( $@, q{}, 'the query is built' );
+    like( $sql, qr/ORDER BY me[.]username ASC, me[.]event DESC/, 'both orders, in turn' );
+    is( scalar( () = $sql =~ m/LIKE [?]/g ), 3, 'one filter for each numbered column' );
+};
+
 done_testing();

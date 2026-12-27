@@ -258,4 +258,30 @@ subtest 'deviceSearchHandler__the_select_list__comes_from_the_resolver' => sub {
       'the handler selects the columns the resolver returned' );
 };
 
+subtest 'splitOnCommas__any_mix_of_spaces_and_commas__matches_the_old_split' => sub {
+    my @pieces = ( ',', ' ', '  ', "\t", "\n", 'ip', 'dns', "\x{A0}" );
+    srand 75;
+    my $differ = 0;
+    foreach ( 1 .. 3000 ) {
+        my $text = join '', map { $pieces[ rand @pieces ] } 1 .. rand 9;
+        my @got = App::Netdisco::Web::Plugin::Search::Device::_split_on_commas($text);
+        my @old = split /\s*,\s*/, $text;
+        ++$differ if join( '|', @got ) ne join( '|', @old ) or @got != @old;
+    }
+    is $differ, 0, 'the same pieces every time';
+};
+
+# One pass over this takes a few milliseconds, and a split that tries each
+# character of the run as the start of a separator takes many times the limit.
+subtest 'requestedFields__long_run_of_whitespace__is_split_in_one_pass' => sub {
+    my $fields = 'ip' . ( ' ' x 200_000 ) . 'x,dns';
+
+    my $started = (times)[0];
+    my $select  = resolve($fields);
+    my $spent   = (times)[0] - $started;
+
+    is $select, undef, 'refused, as it names no column';
+    cmp_ok $spent, '<', 2, 'CPU seconds spent';
+};
+
 done_testing;

@@ -113,7 +113,8 @@ subtest 'scan_site_local__column_asks_for_the_natural_sort__reports_it' => sub {
       ),
     );
 
-    my @findings = scan_site_local({ paths => ["$tree"] });
+    my @findings =
+      scan_site_local({ paths => ["$tree"], rules => ['natural-js'] });
 
     is scalar @findings, 3, 'every spelling is caught'
       or diag explain \@findings;
@@ -462,6 +463,66 @@ subtest 'scan_site_local__table_carries_the_sticky_class__reports_nothing' => su
       'the class the stylesheet sticks is the replacement, not a finding';
 };
 
+subtest 'scan_site_local__json_column_names_no_render__reports_the_text_default' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/report/custom.tt' => join("\n",
+        q{data-nd-table='{"columns":[{"data":"name"},{"data":"total","searchable":false}]}'>},
+        '    { "data": "vendor", "orderable": false, "className": "nd_center" },',
+      ),
+    );
+
+    my @findings = scan_site_local({ paths => ["$tree"] });
+
+    is scalar @findings, 2, 'one finding for each line with such a column'
+      or diag explain \@findings;
+    is_deeply [ map { $_->{rule} } @findings ],
+      [ ('table-column-render') x 2 ], 'attributed to the render default';
+    is $findings[0]{release}, '2.123000', 'naming the release that changed it';
+    like $findings[0]{advice}, qr/"escape".*"raw"/s, 'and both renderers to choose from';
+};
+
+subtest 'scan_site_local__json_column_names_a_render__reports_nothing' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/report/custom.tt' => join("\n",
+        q{data-nd-table='{"columns":[{"data":"name","render":"escape"},{"render":"raw","data":"link"}]}'>},
+        '    { "data": "ip", "render": {"name":"deviceLink","label":{"dns":"dns"}} },',
+        '    {"data":"port",',
+        '      "render": "escape"},',
+        '    { "orderable": false },',
+      ),
+    );
+
+    is_deeply [ scan_site_local({ paths => ["$tree"] }) ], [],
+      'a column that names its render, or no data, is not a finding';
+};
+
+subtest 'scan_site_local__users_copy_lists_only_known_acls__reports_the_missing_option' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/admintask/users.tt' => join("\n",
+        '        [% IF host_group_acls.size > 0 %]',
+        '          <select class="form-select nd_allowed_ips_field" data-form="update" name="token_acl">',
+      ),
+    );
+
+    my @findings = scan_site_local({ paths => ["$tree"] });
+
+    is scalar @findings, 1, 'one finding'
+      or diag explain \@findings;
+    is $findings[0]{rule}, 'users-token-acl-option', 'attributed to the token_acl select';
+    is $findings[0]{line}, 1, 'on the line of the condition';
+    like $findings[0]{advice}, qr/Re-copy the select/, 'advice says what to do';
+};
+
+subtest 'scan_site_local__users_copy_shows_a_held_acl__reports_nothing' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/admintask/users.tt' =>
+        '        [% IF host_group_acls.size > 0 OR row.token_acl %]',
+    );
+
+    is_deeply [ scan_site_local({ paths => ["$tree"] }) ], [],
+      'the shipped condition is not a finding';
+};
+
 subtest 'scan_site_local__several_files_and_rules__sorts_by_path_then_line' => sub {
     my $tree = site_local_tree(
       'views/b.tt' => "he.encode(x);\n",
@@ -502,7 +563,7 @@ subtest 'scan_site_local__path_does_not_exist__returns_nothing_and_lives' => sub
 subtest 'site_local_rules__called__describes_every_rule_the_scan_applies' => sub {
     my @rules = App::Netdisco::Util::SiteLocal::site_local_rules();
 
-    is scalar @rules, 31, 'thirty-one rules ship in this release';
+    is scalar @rules, 33, 'thirty-three rules ship in this release';
     is_deeply [ sort map { $_->{name} } @rules ],
       [ 'csv-download-link', 'csv-download-target',
         'datatabledefaults-include', 'datatables-js-renamed',
@@ -515,7 +576,8 @@ subtest 'site_local_rules__called__describes_every_rule_the_scan_applies' => sub
         'nd-submit', 'page-script-include', 'page-title-globals',
         'portcontrol-js-renamed', 'ports-row-keys', 'sidebar-reset-target',
         'tab-page-shadow',
-        'tab-sync-attribute', 'toastr-removed' ],
+        'tab-sync-attribute', 'table-column-render', 'toastr-removed',
+        'users-token-acl-option' ],
       'named as the report cites them, file rules included';
     ok !(grep { !length($_->{advice} || '') } @rules),
       'and every rule carries remediation advice';

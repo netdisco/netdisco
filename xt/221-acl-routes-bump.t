@@ -61,6 +61,8 @@ no warnings 'redefine';
 *App::Netdisco::Web::Plugin::AdminTask::ACLManager::schema     = sub { return FakeSchema->new };
 
 set trust_x_remote_user => 1;
+# X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer
+$ENV{REMOTE_ADDR} = '127.0.0.1';
 
 # Dancer::Handler resets the cookie jar at the start of every request and
 # Dancer::Test does not, so without this one request's session would
@@ -127,5 +129,17 @@ foreach my $name (qw/__ANY__ __LOCAL_ADDRESSES__ synthesized_group_netdisco_1/) 
 $res = send_route(POST => '/ajax/control/admin/aclmanager/add',
   acl_name => '__ANY__', acl_type => 'host_port');
 is $res->status, 200, 'aclRoutes__aclmanager_add__accepts_a_role_named___ANY__';
+
+# the ACL Editor routes answer XHR only
+foreach my $action (qw/add delete update/) {
+  $calls = 0;
+  Dancer::Cookies->init;
+  $res = dancer_response(POST => "/ajax/control/admin/acleditor/$action", {
+    headers => [ 'X-REMOTE_USER' => 'someone' ],
+    params  => { id => 1, acl_name => 'example', left_rule => '192.0.2.0/24' },
+  });
+  is $res->status, 400, "aclRoutes__acleditor_${action}_without_xhr__is_refused";
+  is $calls, 0, "aclRoutes__acleditor_${action}_without_xhr__writes_nothing";
+}
 
 done_testing;

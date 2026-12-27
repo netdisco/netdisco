@@ -17,6 +17,7 @@ our @EXPORT_OK = qw/
   jq_getsome
   jq_locked
   jq_queued
+  jq_waiting
   jq_lock
   jq_defer
   jq_complete
@@ -175,6 +176,17 @@ sub jq_queued {
   })->get_column('device')->all;
 }
 
+sub jq_waiting {
+  my $job_type = shift;
+
+  return schema(vars->{'tenant'})->resultset('Admin')->search({
+    device => { '!=' => undef},
+    action => $job_type,
+    status => 'queued',
+    backend => undef,
+  })->get_column('device')->all;
+}
+
 sub jq_lock {
   my $job = shift;
   return true unless $job->id;
@@ -215,11 +227,17 @@ sub jq_defer {
 
   # the deferrable_actions setting exists as a workaround to this behaviour
   # should it be needed by any action (that is, per-device action but
-  # do not increment deferrals count and simply try to run again).
+  # do not increment deferrals count and simply try to run again).
+
+  # a change that a user asked for is different: it needs the write community,
+  # which says nothing of whether the device can be polled. it is not counted,
+  # and so ends in an error, as nothing else would stop it from being retried.
+  my $is_change = scalar grep { $job->action eq $_ }
+    qw/contact location portcontrol portname power vlan/;
 
   try {
     schema(vars->{'tenant'})->resultset('DeviceSkip')->txn_do_locked(EXCLUSIVE, sub {
-      if ($job->device
+      if ($job->device and not $is_change
           and not scalar grep { $job->action eq $_ }
                               @{ setting('deferrable_actions') || [] }) {
 
@@ -235,9 +253,11 @@ sub jq_defer {
         ->search({ job => $job->id }, { for => 'update' })
         ->update({
             device => $job->device, # if job had alias this sets to canonical
-            status => 'queued',
-            backend => undef,
-            started => undef,
+            ($is_change ? (
+              status => 'error', finished => \'LOCALTIMESTAMP',
+            ) : (
+              status => 'queued', backend => undef, started => undef,
+            )),
             log => $job->log,
         });
     });
@@ -362,7 +382,8 @@ sub jq_insert {
 
           if ($spec->{port}) {
               $row = schema(vars->{'tenant'})->resultset('DevicePort')
-                                             ->find($spec->{port}, $spec->{device});
+                                             # always plain text
+                                             ->find({ port => "$spec->{port}", ip => "$spec->{device}" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}
@@ -371,7 +392,7 @@ sub jq_insert {
           }
           else {
               $row = schema(vars->{'tenant'})->resultset('Device')
-                                             ->find($spec->{device});
+                                             ->find({ ip => "$spec->{device}" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}

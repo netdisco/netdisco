@@ -51,6 +51,8 @@ my $OUT = '192.0.2.99';
 setting('no_auth'     => 1);
 # only requests that send X-REMOTE_USER (the admin route subtests) use it
 set trust_x_remote_user => 1;
+# X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer
+$ENV{REMOTE_ADDR} = '127.0.0.1';
 setting('tenant_tags' => ['east']);
 config->{'portctl_by_role'} = {};
 capture_yaml_settings();

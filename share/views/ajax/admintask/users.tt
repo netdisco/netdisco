@@ -1,4 +1,4 @@
-[%- SET has_ldap   = (settings.ldap   AND settings.ldap.size   > 0) -%]
+[%- SET has_ldap   = (settings.ldap.servers AND settings.ldap.servers.size > 0) -%]
 [%- SET has_radius = (settings.radius AND settings.radius.size > 0) -%]
 [%- SET has_tacacs = (settings.tacacs AND settings.tacacs.size > 0) -%]
 [%- SET demo_site  = (settings.defanged_admin != 'admin') -%]
@@ -166,12 +166,17 @@
         </div>
       </td>
       <td class="nd_center-cell">
-        [% IF host_group_acls.size > 0 %]
+        [% IF host_group_acls.size > 0 OR row.token_acl %]
         <div class="form-group">
           <select class="form-select nd_allowed_ips_field" data-form="update" name="token_acl" [% IF NOT row.token_auth_only %]disabled[% END %]>
             <option[% ' selected' IF NOT row.token_acl %] value="">None</option>
+            [% SET held_acl_listed = 0 %]
             [% FOREACH acl IN host_group_acls %]
+            [% SET held_acl_listed = 1 IF row.token_acl AND row.token_acl == acl %]
             <option[% ' selected' IF row.token_acl AND row.token_acl == acl %] value="[% acl | html_entity %]">ACL: [% acl | html_entity %]</option>
+            [% END %]
+            [% IF row.token_acl AND NOT held_acl_listed %]
+            <option selected value="[% row.token_acl | html_entity %]">ACL: [% row.token_acl | html_entity %] (not listed)</option>
             [% END %]
           </select>
         </div>

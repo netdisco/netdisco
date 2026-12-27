@@ -84,6 +84,8 @@ foreach my $accept ([], ['Accept' => 'application/json']) {
 # (an existing admin-only route; one defined here would lose to Web.pm's
 # catch-all, which is registered first)
 set trust_x_remote_user => 1;
+# X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer
+$ENV{REMOTE_ADDR} = '127.0.0.1';
 
 my $web = fresh_request(GET => '/ajax/content/admin/snapshot_get', { headers => [
   'X-REMOTE_USER' => 'webuser' ] });

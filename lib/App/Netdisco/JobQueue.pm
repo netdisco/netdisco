@@ -18,6 +18,7 @@ our @EXPORT_OK = qw/
   jq_getsome
   jq_locked
   jq_queued
+  jq_waiting
   jq_lock
   jq_defer
   jq_complete
@@ -61,6 +62,10 @@ Netdisco job instance interface (see below).
 
 Returns a list of IP addresses of devices which currently have a job of the
 given C<$job_type> queued (e.g. C<discover>, C<arpnip>, etc).
+
+=head2 jq_waiting( $job_type )
+
+As C<jq_queued>, but leaves out jobs that a backend has started.
 
 =head2 jq_warm_thrusters()
 

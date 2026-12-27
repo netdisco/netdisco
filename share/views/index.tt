@@ -4,7 +4,11 @@
       [% IF params.login_failed %]
       <div class="alert alert-danger alert-dismissible fade show">
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        [% IF params.login_limited %]
+        Too many failed logins, please try again later.
+        [% ELSE %]
         Incorrect username or password, please try again.
+        [% END %]
       </div>
       [% END %]
       [% IF params.logout %]

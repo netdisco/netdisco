@@ -7,7 +7,7 @@ use aliased 'App::Netdisco::Worker::Status';
 
 use App::Netdisco::Util::Device qw/get_device is_discoverable/;
 use App::Netdisco::Util::Permission 'acl_matches';
-use App::Netdisco::JobQueue 'jq_insert';
+use App::Netdisco::Util::DiscoverQueue 'queue_neighbor';
 
 register_worker({ phase => 'main', driver => 'snmp' }, sub {
   my ($job, $workerconf) = @_;
@@ -39,10 +39,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
     next if $peer->in_storage or not is_discoverable($peer);
     next if vars->{'queued'}->{$ip};
 
-    jq_insert({
-      device => $ip,
-      action => 'discover',
-    });
+    queue_neighbor($device, $ip) or next;
 
     $count++;
     vars->{'queued'}->{$ip} += 1;

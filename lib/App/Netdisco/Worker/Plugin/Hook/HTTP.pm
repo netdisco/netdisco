@@ -16,7 +16,11 @@ register_worker({ phase => 'main' }, sub {
 
   my $event_data  = $extra->{'event_data'};
   my $action_conf = $extra->{'action_conf'};
-  $action_conf->{'body'} ||= to_json($event_data);
+  if (!$action_conf->{'body'}) {
+    # only a body from the config is a template: event data is sent as it is
+    $action_conf->{'body'} = to_json($event_data);
+    $action_conf->{'body_is_template'} = 0;
+  }
 
   return Status->error('missing url parameter to http Hook')
     if !defined $action_conf->{'url'};
