@@ -28,6 +28,8 @@ with 'App::Netdisco::Worker::Loader';
 our $UNREDUCED_DEVICE_AUTH;
 
 has 'job' => ( is => 'rw' );
+has 'deadline' => ( is => 'rw' );
+has 'timed_out' => ( is => 'rw' );
 
 # mixin code to run workers loaded via plugins
 sub run {
@@ -116,7 +118,8 @@ sub run {
 
   if ($maxtime) {
     debug sprintf '%s: running with timeout %ss', $job->action, $maxtime;
-    if (timeout_call($maxtime, $runner, ($self, $job))) {
+    $self->deadline(time + $maxtime);
+    if (timeout_call($maxtime, $runner, ($self, $job)) or $self->timed_out) {
       debug sprintf '%s: timed out!', $job->action;
       $job->add_status( Status->error("job timed out after $maxtime sec") );
     }
@@ -139,6 +142,10 @@ sub run_workers {
   $job->enter_phase($phase);
 
   foreach my $worker (@{ $self->$set }) {
+    # also when a worker caught the timeout
+    $self->timed_out(1) if $self->deadline and time >= $self->deadline;
+    last if $self->timed_out;
+
     try { $job->add_status( $worker->($job) ) }
     catch {
       # the job timeout ends the job; recorded as one worker's error, the
@@ -149,6 +156,12 @@ sub run_workers {
       # the job's log only when it is a plain string
       my $error = strip_bind_values("$_");
       debug "-> $error" if $error;
+
+      # the timeout itself, which run() reports
+      if ($self->deadline and time >= $self->deadline) {
+        $self->timed_out(1);
+        return;
+      }
       $job->add_status( Status->error($error) );
     };
   }
