@@ -12,6 +12,15 @@ use MIME::Base64;
 use Try::Tiny;
 use URI::Based;
 
+# text from the request, made safe to store in the user log
+sub _loggable {
+    my ($text, $length) = @_;
+    return $text unless defined $text;
+    $text = "$text";
+    $text =~ s/[[:cntrl:]]//g;
+    return substr($text, 0, $length);
+}
+
 # path_query drops a scheme and host, but leaves a leading "//" intact, and a
 # browser reads that as a host rather than a path.
 sub safe_return_url {
@@ -28,6 +37,60 @@ hook 'before' => sub {
     params->{return_url} ||= ((request->path ne uri_for('/')->path
                           and request->path ne uri_for('/login')->path)
       ? request->uri : uri_for(setting('web_home'))->path);
+};
+
+# With these the login does not depend on the session cookie or its SameSite
+# setting.
+sub _login_is_delegated {
+    return scalar grep { setting($_) } qw/trust_x_remote_user trust_remote_user no_auth/;
+}
+
+# The name in a Host or Origin header, without the port, which some proxies drop.
+sub _host_name {
+    my $host = shift;
+    return undef unless defined $host
+      and $host =~ m{\A\s*(\[[0-9a-f:.]+\]|[^\s:/\@\[\]]+)(?::[0-9]+)?\s*\z}i;
+    return lc $1;
+}
+
+# Why the request seems to come from another web site, or undef if it does not.
+# Browsers send Sec-Fetch-Site over HTTPS, and Origin always. A client with
+# neither is not a browser.
+sub _cross_site_reason {
+    my $site = request->env->{HTTP_SEC_FETCH_SITE};
+    if (defined $site) {
+        return undef if $site =~ m/\A(?:same-origin|none)\z/;
+        return 'the browser says that another web site sent it';
+    }
+
+    my $origin = request->env->{HTTP_ORIGIN};
+    return undef unless defined $origin;
+    return 'the browser hides where it came from (Origin is "null"); if it was a page of'
+      . ' Netdisco, look for a proxy that adds "Referrer-Policy: no-referrer"' if $origin eq 'null';
+
+    my $sender = _host_name($origin =~ m{\Ahttps?://(.*)\z}is ? $1 : undef);
+    my @own = grep { defined } map { _host_name($_) }
+      request->env->{HTTP_HOST}, split(m/,/, (request->env->{HTTP_X_FORWARDED_HOST} || ''));
+    return undef if defined $sender and scalar grep { $_ eq $sender } @own;
+
+    return sprintf 'its Origin is "%s" and this server is "%s"; if that is the address'
+      . ' of Netdisco, the proxy must pass on the Host header, or send X-Forwarded-Host',
+      _loggable($origin, 200), _loggable(join(', ', @own), 200);
+}
+
+# for the login page too, as that accepts the user that a proxy names
+hook 'before' => sub {
+    return if request->method =~ m/\A(?:GET|HEAD|OPTIONS)\z/ or not _login_is_delegated();
+    my $reason = _cross_site_reason() or return;
+
+    warning sprintf '%s %s was refused: %s', request->method,
+      _loggable(request->path, 200), $reason;
+    my $message = 'Refused, because the request seems to come from another web site.'
+      . ' The log of netdisco-web has the reason.';
+    my $is_api = (request_is_api or _is_tenant_api());
+    status 403;
+    content_type($is_api ? 'application/json' : 'text/plain');
+    return halt($is_api ? to_json { error => $message } : $message);
 };
 
 # try to find a valid username according to headers
@@ -69,6 +132,14 @@ sub _api_unauthorized {
     status 401;
     content_type 'application/json';
     return halt(to_json { error => $error, return_url => param('return_url') });
+}
+
+# /t/<tenant>/api/... before the tenant route has forwarded it, when
+# request_is_api does not know it yet
+sub _is_tenant_api {
+    return 0 if vars->{'tenant'};
+    my $tenants = uri_for('/t/')->path;
+    return request->path =~ m{\A\Q$tenants\E[^/]+/api/} ? 1 : 0;
 }
 
 # Dancer will create a session if it sees its own cookie. For the API and also

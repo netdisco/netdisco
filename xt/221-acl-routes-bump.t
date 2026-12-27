@@ -128,4 +128,16 @@ $res = send_route(POST => '/ajax/control/admin/aclmanager/add',
   acl_name => '__ANY__', acl_type => 'host_port');
 is $res->status, 200, 'aclRoutes__aclmanager_add__accepts_a_role_named___ANY__';
 
+# the ACL Editor routes answer XHR only
+foreach my $action (qw/add delete update/) {
+  $calls = 0;
+  Dancer::Cookies->init;
+  $res = dancer_response(POST => "/ajax/control/admin/acleditor/$action", {
+    headers => [ 'X-REMOTE_USER' => 'someone' ],
+    params  => { id => 1, acl_name => 'example', left_rule => '192.0.2.0/24' },
+  });
+  is $res->status, 400, "aclRoutes__acleditor_${action}_without_xhr__is_refused";
+  is $calls, 0, "aclRoutes__acleditor_${action}_without_xhr__writes_nothing";
+}
+
 done_testing;

@@ -36,7 +36,11 @@ get '/ajax/content/admin/acleditor' => require_role admin => sub {
     }, { layout => undef };
 };
 
+# as the ajax keyword does for the ACL Manager routes
+sub _needs_ajax { send_error('Bad Request', 400) unless request->is_ajax }
+
 post '/ajax/control/admin/acleditor/add' => require_role setting('defanged_admin') => sub {
+    _needs_ajax();
     my $acl = param("acl_name");
     my $left_rule = param("left_rule");
     my $right_rule = param("right_rule");
@@ -61,6 +65,7 @@ post '/ajax/control/admin/acleditor/add' => require_role setting('defanged_admin
 };
 
 post '/ajax/control/admin/acleditor/delete' => require_role setting('defanged_admin') => sub {
+    _needs_ajax();
     my $id = param("id");
     my $acl = param("acl_name");
     send_error('Bad Request', 400) unless $id and $acl;
@@ -96,6 +101,7 @@ post '/ajax/control/admin/acleditor/delete' => require_role setting('defanged_ad
 };
 
 post '/ajax/control/admin/acleditor/update' => require_role setting('defanged_admin') => sub {
+    _needs_ajax();
     my $id = param("id");
     my $acl = param("acl_name");
     send_error('Bad Request', 400) unless $id and $acl;
