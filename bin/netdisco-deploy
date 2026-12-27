@@ -43,6 +43,7 @@ use Dancer::Plugin::DBIC 'schema';
 use Dancer::Plugin::Passphrase;
 use App::Netdisco::JobQueue 'jq_insert';
 use App::Netdisco::Util::Token 'ensure_session_key';
+use App::Netdisco::Util::DatabaseTLS 'database_tls_env';
 
 info "App::Netdisco $App::Netdisco::VERSION loaded.";
 
@@ -273,6 +274,7 @@ sub deploy_oui {
 
   if ($resp->{success}) {
       # by loading App::Netdisco, Configuration has set necessary psql env vars
+      local %ENV = (%ENV, database_tls_env());
       system("psql -X -v ON_ERROR_STOP=0 -v ON_ERROR_ROLLBACK=on -q -f ${file}");
       unlink $file;
       say 'done.';
