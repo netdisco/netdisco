@@ -14,11 +14,22 @@ sub _header {
   return sprintf("# HELP %s %s\n# TYPE %s gauge\n", $name, $help, $name);
 }
 
+# The exposition format's three escapes; the backslash goes first so the
+# other two are not escaped again.
+sub _label_value {
+  my $value = shift // '';
+  $value =~ s/\\/\\\\/g;
+  $value =~ s/"/\\"/g;
+  $value =~ s/\n/\\n/g;
+  return $value;
+}
+
 sub _sample {
   my ($name, $value, %labels) = @_;
   my $label_str = '';
   if (%labels) {
-    $label_str = '{'. join(',', map { qq($_="$labels{$_}") } sort keys %labels) .'}';
+    $label_str = '{'. join(',',
+      map { sprintf '%s="%s"', $_, _label_value($labels{$_}) } sort keys %labels) .'}';
   }
   return sprintf("%s%s %s\n", $name, $label_str, $value // 0);
 }
@@ -206,8 +217,9 @@ get $metrics_path => sub {
     } catch { () };
     foreach my $row (@durations) {
       next unless defined $row->{avg_duration};
-      $output .= sprintf(qq(netdisco_job_duration_seconds{tenant="%s",action="%s"} %.3f\n),
-        $tenant, $row->{action}, $row->{avg_duration});
+      $output .= _sample('netdisco_job_duration_seconds',
+        sprintf('%.3f', $row->{avg_duration}),
+        tenant => $tenant, action => $row->{action});
     }
   }
   $output .= "\n";
@@ -299,9 +311,9 @@ get $metrics_path => sub {
       if ($row->{elapsed} =~ m/(\d+):(\d+):(\d+(?:\.\d+)?)/) {
         $secs = $1 * 3600 + $2 * 60 + $3;
       }
-      $output .= sprintf(
-        qq(netdisco_slow_device_duration_seconds{tenant="%s",device="%s",action="%s"} %.3f\n),
-        $tenant, $row->{device}, $row->{action}, $secs);
+      $output .= _sample('netdisco_slow_device_duration_seconds',
+        sprintf('%.3f', $secs),
+        tenant => $tenant, device => $row->{device}, action => $row->{action});
     }
   }
   $output .= "\n";
@@ -478,9 +490,8 @@ get $metrics_path => sub {
       })->hri->all;
     } catch { () };
     foreach my $row (@rows) {
-      $output .= sprintf(
-        qq(netdisco_snmp_failures_by_device{tenant="%s",device="%s",backend="%s"} %s\n),
-        $tenant, $row->{device}, $row->{backend}, $row->{deferrals});
+      $output .= _sample('netdisco_snmp_failures_by_device', $row->{deferrals},
+        tenant => $tenant, device => $row->{device}, backend => $row->{backend});
     }
   }
   $output .= "\n";
