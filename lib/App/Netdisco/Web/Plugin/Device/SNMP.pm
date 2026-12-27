@@ -194,6 +194,12 @@ sub _snmp_node_stash {
                {join => ['snmp_filter'], prefetch => ['snmp_filter']})
       or return undef;
 
+    my @mungers = schema(vars->{'tenant'})->resultset('SNMPFilter')
+                                          ->search({},{ distinct => 1, order_by => 'subname' })
+                                          ->get_column('subname')->all;
+
+    # the request may only choose a filter the list offers
+    undef $munge unless grep { $_ eq ($munge // '') } @mungers;
     $munge ||= ($object->snmp_filter ? $object->snmp_filter->subname : undef);
 
     # this is a bit lazy, could be a join on above with some effort
@@ -207,10 +213,6 @@ sub _snmp_node_stash {
       snmp_object => { $object->get_columns },
       value => ( defined $value ? decode_and_munge( $munge, $value->value ) : undef ),
     );
-
-    my @mungers = schema(vars->{'tenant'})->resultset('SNMPFilter')
-                                          ->search({},{ distinct => 1, order_by => 'subname' })
-                                          ->get_column('subname')->all;
 
     return { node => \%data, munge => $munge, mungers => \@mungers,
              device => $ip, oid => $oid };
