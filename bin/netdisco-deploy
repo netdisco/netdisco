@@ -299,16 +299,20 @@ sub deploy_mibs {
     $resp = HTTP::Tiny->new(verify_SSL => $verify_SSL)->mirror($url, $file);
 
     if ($resp->{success}) {
+      # unpacked aside, because the parent is usually the Netdisco home directory
+      # and only the MIBs folder may be written there
+      my $unpacked = $mibhome->parent->subdir("netdisco-mibs-$ver.$$");
       my $ae = Archive::Extract->new(archive => $file, type => 'tgz');
-      $ae->extract(to => $mibhome->parent->stringify);
+      $ae->extract(to => $unpacked->stringify);
 
-      my $from = file($mibhome->parent->stringify, "netdisco-mibs-$ver");
+      my $from = file($unpacked->stringify, "netdisco-mibs-$ver");
       my $to = file($mibhome->parent->stringify, 'netdisco-mibs');
 
-      if (-d $from) {
+      if (-d $from and not -l $from) {
         File::Path::remove_tree($to, { verbose => 0 });
         File::Copy::move($from, $to);
       }
+      File::Path::remove_tree($unpacked->stringify, { verbose => 0 });
       unlink $file;
     }
     else { ++$fail }

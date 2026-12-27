@@ -129,10 +129,9 @@ register_worker({ phase => 'early', driver => 'snmp',
           debug '  also searching netdisco-mibs...';
           my $file = file((setting('mibhome') || dir(($ENV{NETDISCO_HOME} || $ENV{HOME}), 'netdisco-mibs')),
             'EXTRAS', 'reports', 'all_leafs_only');
-          (my $target = quotemeta($try_vendor)) =~ s/^\\\.//;
-          my $leaf = `grep -E '^$target,' '$file' | cut -d, -f2`; # BACKTICKS
-          if ($leaf) {
-              chomp($leaf);
+          (my $target = $try_vendor) =~ s/^\.//;
+          if (my @leafs = _leafs_from_report($file, $target)) {
+              my $leaf = join "\n", @leafs;
               debug sprintf '  ...found Product "%s" (replaced "%s")',
                 $leaf, ($device->model || '');
               $device->set_column( model => $leaf );
@@ -1103,6 +1102,21 @@ sub _set_raw_properties {
       $val = undef if $val and $val =~ m/^HASH\(/;
       $device->set_column( $property => $val );
   }
+}
+
+# every match, because the report lists some OIDs more than once
+sub _leafs_from_report {
+  my ($file, $oid) = @_;
+  open my $report, '<:raw', "$file" or return;
+
+  my @leafs = ();
+  while (my $line = <$report>) {
+      next unless 0 == index $line, "${oid},";
+      chomp $line;
+      push @leafs, (split m/,/, $line, -1)[1];
+  }
+
+  return @leafs;
 }
 
 sub _device_text_value {

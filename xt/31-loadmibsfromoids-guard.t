@@ -3,17 +3,26 @@
 use strict;
 use warnings;
 
-BEGIN { $ENV{DANCER_ENVDIR} = '/dev/null'; }
+our @COMMANDS;
+BEGIN {
+  $ENV{DANCER_ENVDIR} = '/dev/null';
+  # before the workers compile, so that a command one tries to run is recorded
+  # here and not started
+  *CORE::GLOBAL::system = sub { push @COMMANDS, "@_"; return 0 };
+}
 
 use Test::More 0.88;
 use Test::File::ShareDir::Dist { 'App-Netdisco' => 'share/' };
 
 use File::Temp ();
 use File::Path 'make_path';
-use File::Spec::Functions 'catfile';
+use File::Spec::Functions qw/catdir catfile/;
+use File::Slurper 'write_binary';
+use IO::Compress::Gzip 'gzip';
 
 use App::Netdisco;
 use App::Netdisco::Backend::Job;
+use App::Netdisco::Worker::Plugin::LoadMIBs ();
 use App::Netdisco::Worker::Plugin::LoadMIBsFromOIDs ();
 
 use Try::Tiny;
@@ -41,6 +50,9 @@ our @STATEMENTS = ();
 # situation the worker's add_status call exists for.
 our $BREAK_LATER_BLOCKS = 0;
 
+# Set to make the stand-in refuse the rows, which PostgreSQL does at their end.
+our $REJECT_ROWS = 0;
+
 {
   package FakeResultSet;
   sub new        { bless { name => $_[1] }, $_[0] }
@@ -61,7 +73,26 @@ our $BREAK_LATER_BLOCKS = 0;
       if $BREAK_LATER_BLOCKS and $_[1] eq 'DeviceBrowser';
     return FakeResultSet->new($_[1]);
   }
-  sub txn_do    { return $_[1]->() }
+  sub txn_do {
+    push @STATEMENTS, 'begin';
+    my @result = eval { $_[1]->() };
+    if (my $exception = $@) { push @STATEMENTS, 'rollback'; die $exception }
+    push @STATEMENTS, 'commit';
+    return @result;
+  }
+  sub storage   { return $_[0] }
+  sub dbh_do    { return $_[1]->($_[0], bless {}, 'FakeDbh') }
+}
+
+{
+  package FakeDbh;
+  sub do             { push @STATEMENTS, "do $_[1]"; return 1 }
+  sub pg_putcopydata { push @STATEMENTS, "row $_[1]"; return 1 }
+  sub pg_putcopyend  {
+    push @STATEMENTS, 'copy end';
+    die "simulated rejected row\n" if $REJECT_ROWS;
+    return 1;
+  }
 }
 
 # The plugin must already be loaded, hence the use above: its own
@@ -70,6 +101,9 @@ our $BREAK_LATER_BLOCKS = 0;
 {
   no warnings 'redefine';
   *App::Netdisco::Worker::Plugin::LoadMIBsFromOIDs::schema = sub { bless {}, 'FakeSchema' };
+  *App::Netdisco::Worker::Plugin::LoadMIBs::schema = sub { bless {}, 'FakeSchema' };
+  # the runner reads ACL settings for each job, and takes a failure as having none
+  *App::Netdisco::Util::ManagedConfig::schema = sub { die "no database here\n" };
 }
 
 {
@@ -242,4 +276,162 @@ subtest 'loadmibs__no_vendor__loads_every_report_as_before' => sub {
   my $job = run_loadmibs(mibhome_with_valid_reports());
   is $job->status, 'done', 'the all-vendors path is unchanged';
 };
+
+# The loadmibs action reads the object table that netdisco-mibs ships ready
+# made. The layout is the one its update_maps.yml workflow writes. The stand-in
+# proves which statements and rows are sent, not that PostgreSQL takes them.
+my $DELETE = q{DELETE FROM "snmp_object"};
+my $COPY   = q{COPY snmp_object (oid, oid_parts, mib, leaf, "type", "access",}
+           . q{ "index", num_children, status, enum, descr) FROM stdin};
+my $ROW    = join("\t", '.1.3.6.1.2.1.1.1', '{1,3,6,1,2,1,1,1}', 'SNMPv2-MIB',
+               'sysDescr', 'OCTET STRING', 'read-only', '{}', 0, 'current',
+               '{}', "caf\x{e9} \x{2713}") . "\n";
+
+sub gzipped {
+  my $text = shift;
+  utf8::encode($text);
+  gzip(\$text => \my $bytes);
+  return $bytes;
+}
+
+# enough rows, all different, that half of the file ends among them
+sub gzipped_many_rows {
+  my @rows = map { $ROW =~ s/sysDescr/sprintf 'leaf%s', $_ * 7919/er } 1 .. 20_000;
+  return gzipped("$DELETE;\n$COPY;\n" . join('', @rows) . "\\.\n");
+}
+
+sub run_bundle {
+  my ($bytes, %opt) = @_;
+  my $tmp = File::Temp->newdir();
+  my $mibhome = catdir("$tmp", ($opt{home} || 'mibs'));
+  make_path(catdir($mibhome, 'EXTRAS', 'sql'));
+  write_binary(catfile($mibhome, 'EXTRAS', 'sql', 'netdisco-mibs-snmp-object.sql.gz'), $bytes);
+
+  @STATEMENTS = @COMMANDS = ();
+  Dancer::Logger::Capture->trap->read; # empties it
+  config->{'mibhome'} = $mibhome;
+  my $job = App::Netdisco::Backend::Job->new({ job => 0, action => 'loadmibs' });
+  try { MyWorker->new()->run($job) } catch { diag "unexpected exception: $_" };
+  is_deeply \@COMMANDS, [], 'no command is run';
+  return $job;
+}
+
+# what the load sent, without the two snapshot blocks after it
+sub sent {
+  my @sent = grep { not m/^resultset / } @STATEMENTS;
+  my @after = splice @sent, -4;
+  is_deeply \@after, [ qw/begin commit/ x 2 ], 'both snapshot blocks ran';
+  return \@sent;
+}
+
+# netdisco-do --quiet shows errors only, and the job itself reports success
+sub logs_the_failure_only {
+  my ($job, $reason) = @_;
+  is $job->status, 'done', 'the job still succeeds' or diag $job->log;
+  SKIP: {
+    skip 'console logger in use under DANCER_DEBUG', 1 if $ENV{'DANCER_DEBUG'};
+    my @errors = map { $_->{message} } grep { $_->{level} eq 'error' }
+                 @{ Dancer::Logger::Capture->trap->read };
+    ok((@errors == 1 and $errors[0] =~ m/failed to load .+: $reason/s),
+      'one error is logged, with the reason') or diag explain \@errors;
+  }
+}
+
+subtest 'loadmibs_bundle__valid__replaces_the_table_with_its_rows' => sub {
+  my $job = run_bundle(gzipped("$DELETE;\n$COPY;\n$ROW$ROW\\.\n"));
+
+  is $job->status, 'done', 'the job succeeds' or diag $job->log;
+  is_deeply sent(),
+    [ "do $DELETE", 'begin', "do $COPY", "row $ROW", "row $ROW", 'copy end', 'commit' ],
+    'the delete, the copy and each row as characters, without the terminator';
+};
+
+subtest 'loadmibs_bundle__mibhome_has_shell_characters__loads_as_any_other' => sub {
+  my $job = run_bundle(gzipped("$DELETE;\n$COPY;\n$ROW\\.\n"),
+    home => q{it's $(a) "mib" home;});
+
+  is $job->status, 'done', 'the job succeeds' or diag $job->log;
+  is_deeply sent(),
+    [ "do $DELETE", 'begin', "do $COPY", "row $ROW", 'copy end', 'commit' ],
+    'the rows are loaded';
+};
+
+subtest 'loadmibs_bundle__another_statement__is_refused_before_the_delete' => sub {
+  foreach my $text ("SELECT 1;\n$DELETE;\n$COPY;\n$ROW\\.\n",
+                    "$DELETE;\n\\echo hello\n$COPY;\n$ROW\\.\n",
+                    "$DELETE; SELECT 1;\n$COPY;\n$ROW\\.\n",
+                    "$DELETE;\n") {
+    my $job = run_bundle(gzipped($text));
+    is $job->status, 'error', 'the job is refused';
+    like $job->log, qr/is not the netdisco-mibs object table/, 'and says why';
+    is_deeply \@STATEMENTS, [], 'the database is not touched';
+  }
+};
+
+subtest 'loadmibs_bundle__text_after_the_rows__is_not_used' => sub {
+  my $job = run_bundle(gzipped("$DELETE;\n$COPY;\n$ROW\\.\nSELECT 1;\n\\echo hello\n"));
+
+  is $job->status, 'done', 'the job succeeds' or diag $job->log;
+  is_deeply sent(),
+    [ "do $DELETE", 'begin', "do $COPY", "row $ROW", 'copy end', 'commit' ],
+    'only the rows are sent';
+};
+
+subtest 'loadmibs_bundle__no_terminator__loads_every_row' => sub {
+  my $job = run_bundle(gzipped("$DELETE;\n$COPY;\n$ROW$ROW"));
+
+  is $job->status, 'done', 'the job succeeds' or diag $job->log;
+  is_deeply sent(),
+    [ "do $DELETE", 'begin', "do $COPY", "row $ROW", "row $ROW", 'copy end', 'commit' ],
+    'the end of the file ends the rows';
+};
+
+# a git clone without git-lfs has a pointer here
+subtest 'loadmibs_bundle__is_an_lfs_stub__leaves_the_table_and_carries_on' => sub {
+  my $job = run_bundle("version https://git-lfs.github.com/spec/v1\n");
+
+  logs_the_failure_only($job, 'Header Error');
+  is_deeply sent(), [], 'nothing is sent to the database';
+};
+
+subtest 'loadmibs_bundle__cut_short_before_the_rows__leaves_the_table_and_carries_on' => sub {
+  my $job = run_bundle(substr gzipped("$DELETE;\n$COPY;\n$ROW\\.\n"), 0, 30);
+
+  logs_the_failure_only($job, 'unexpected end of file');
+  is_deeply sent(), [], 'nothing is sent to the database';
+};
+
+# The delete is not undone in the next three, and the rows already sent are.
+# The copy must have ended first, or the connection cannot roll back.
+subtest 'loadmibs_bundle__cut_short_among_the_rows__undoes_only_the_copy' => sub {
+  my $whole = gzipped_many_rows();
+  my $job = run_bundle(substr $whole, 0, length($whole) / 2);
+
+  logs_the_failure_only($job, 'unexpected end of file');
+  my @sent = @{ sent() };
+  my @rows = grep { m/^row / } @sent;
+  cmp_ok scalar @rows, '>', 0, 'some rows were sent';
+  is_deeply [ grep { not m/^row / } @sent ],
+    [ "do $DELETE", 'begin', "do $COPY", 'copy end', 'rollback' ], 'then undone';
+};
+
+subtest 'loadmibs_bundle__row_is_not_utf8__undoes_only_the_copy' => sub {
+  gzip(\"$DELETE;\n$COPY;\ncaf\xe9\n\\.\n" => \my $bytes);
+  my $job = run_bundle($bytes);
+
+  logs_the_failure_only($job, 'the file is not valid UTF-8');
+  is_deeply sent(),
+    [ "do $DELETE", 'begin', "do $COPY", 'copy end', 'rollback' ], 'the copy is undone';
+};
+
+subtest 'loadmibs_bundle__database_rejects_a_row__undoes_only_the_copy' => sub {
+  local $REJECT_ROWS = 1;
+  my $job = run_bundle(gzipped("$DELETE;\n$COPY;\n$ROW\\.\n"));
+
+  logs_the_failure_only($job, 'simulated rejected row');
+  is_deeply sent(),
+    [ "do $DELETE", 'begin', "do $COPY", "row $ROW", 'copy end', 'rollback' ],
+    'the copy is undone';
+};
+
 done_testing;
