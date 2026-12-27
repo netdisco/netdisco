@@ -48,7 +48,7 @@ App::Netdisco::Builder->new(
     'App::local::lib::helper' => '0.07',
     'Archive::Extract' => '0',
     'Archive::Tar' => '3.10',
-    'Authen::Radius' => '0',
+    'Authen::Radius' => '0.37',
     'CGI::Expand' => '2.05',
     'Command::Runner' => 0,
     'Compress::Raw::Zlib' => '2.220',

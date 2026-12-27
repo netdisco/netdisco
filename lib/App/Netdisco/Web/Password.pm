@@ -6,9 +6,10 @@ use Dancer::Plugin::Auth::Extensible;
 use Dancer::Plugin::Passphrase;
 
 use Digest::MD5 ();
+use App::Netdisco::Util::Web 'password_octets';
 
 sub _make_password {
-  my $pass = (shift || passphrase->generate_random);
+  my $pass = password_octets(shift || passphrase->generate_random);
   if (setting('safe_password_store')) {
       return passphrase($pass)->generate;
   }
@@ -32,10 +33,18 @@ any ['get', 'post'] => '/password' => require_login sub {
             return _bail();
         }
 
+        # counted like a login
+        return _bail()
+          if App::Netdisco::Web::AuthN::login_is_limited( session('logged_in_user') );
+
         my ($success, $realm) = authenticate_user(
             session('logged_in_user'), $old
         );
-        return _bail() if not $success;
+        if (not $success) {
+            App::Netdisco::Web::AuthN::log_login_event(
+              session('logged_in_user'), 'Login Failure (Password)' );
+            return _bail();
+        }
 
         my $user = schema('netdisco')->resultset('User')
           ->find({username => session('logged_in_user')});

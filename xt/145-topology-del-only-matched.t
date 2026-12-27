@@ -55,6 +55,8 @@ no warnings 'redefine';
 *App::Netdisco::Web::Plugin::AdminTask::Topology::get_device = sub { return FakeDevice->new($_[0]) };
 
 set trust_x_remote_user => 1;
+# X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer
+$ENV{REMOTE_ADDR} = '127.0.0.1';
 
 sub delete_link {
   @updated = ();

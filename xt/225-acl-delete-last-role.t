@@ -37,6 +37,8 @@ no warnings qw/once redefine/; # the glob overrides below are deliberate
 config->{logger} = 'null';
 setting('no_auth' => 1);
 set trust_x_remote_user => 1;
+# X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer
+$ENV{REMOTE_ADDR} = '127.0.0.1';
 config->{'portctl_by_role'} = {};
 capture_yaml_settings();
 

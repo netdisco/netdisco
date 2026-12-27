@@ -21,16 +21,30 @@ use NetAddr::IP::Lite ':lower';
 
 use App::Netdisco::Util::Permission 'check_acl';
 use App::Netdisco::Util::Web
-  qw/trusted_client_address warn_forwarded_address_ignored
+  qw/password_octets trusted_client_address warn_forwarded_address_ignored
      tacacs_configured tacacs_unavailable/;
 
 sub authenticate_user {
     my ($self, $username, $password) = @_;
     return unless defined $username;
 
-    my $user = $self->get_user_details($username) or return;
-    return unless $user->in_storage;
+    my $user = $self->get_user_details($username);
+    if (not $user or not $user->in_storage) {
+        _spend_password_check($password);
+        return;
+    }
     return $self->match_password($password, $user);
+}
+
+# the same work as for a password that is checked
+my $unused_hash;
+sub _spend_password_check {
+    my $password = password_octets(shift) or return;
+    try {
+        $unused_hash ||= passphrase('unused')->generate;
+        passphrase($password)->matches($unused_hash);
+    };
+    return;
 }
 
 sub get_user_details {
@@ -43,11 +57,20 @@ sub get_user_details {
     my $users_table     = $settings->{users_resultset}       || 'User';
     my $username_column = $settings->{users_username_column} || 'username';
 
+    # case insensitive match on username, no wildcards
+    (my $pattern = $username) =~ s/([\\%_])/\\$1/g;
+
     my $user = try {
-      $database->resultset($users_table)->find({
-          # case insensitive match on username, no wildcards
-          $username_column => { -ilike => quotemeta($username) },
-      });
+      # not a valid name
+      return if $username =~ m/\0/;
+
+      my @found = $database->resultset($users_table)->search({
+          $username_column => { -ilike => $pattern },
+      })->all;
+
+      # names may differ by case alone, and then only an exact match counts
+      my ($exact) = grep { $_->get_column($username_column) eq $username } @found;
+      $exact || (1 == scalar @found ? $found[0] : undef);
     };
 
     # each of these settings permits no user in the database
@@ -179,7 +202,12 @@ sub match_with_local_pass {
     my $settings = $self->realm_settings;
     my $password_column = $settings->{users_password_column} || 'password';
 
-    return unless $password and $user->$password_column;
+    return unless $password;
+    if (not $user->$password_column) {
+        _spend_password_check($password);
+        return;
+    }
+    $password = password_octets($password);
 
     if ($user->$password_column !~ m/^{[A-Z]+}/) {
         my $sum = Digest::MD5::md5_hex($password);
@@ -192,11 +220,16 @@ sub match_with_local_pass {
             return 1;
         }
         else {
+            _spend_password_check($password);
             return 0;
         }
     }
     else {
-        return 0 unless passphrase($password)->matches($user->$password_column);
+        if (not passphrase($password)->matches($user->$password_column)) {
+            # the same work for every hash
+            _spend_password_check($password) if password_hash_is_stale($user->$password_column);
+            return 0;
+        }
 
         # a hash carries the work factor it was made with, so a raised setting
         # reaches an existing password only by rewriting it on a good login
@@ -318,6 +351,9 @@ sub _ldap_search {
     return undef;
 }
 
+my $MESSAGE_AUTHENTICATOR = 80;
+my $WARNED_MESSAGE_AUTHENTICATOR = 0;
+
 sub match_with_radius {
   my($self, $pass, $user) = @_;
   return unless setting('radius') and ref {} eq ref setting('radius');
@@ -329,6 +365,7 @@ sub match_with_radius {
     NodeList => $servers,
     Secret   => $conf->{'secret'},
     TimeOut  => $conf->{'timeout'} || 15,
+    Rfc3579MessageAuth => 1,
   );
   my $dict_dir = Path::Class::Dir->new( dist_dir('App-Netdisco') )
     ->subdir('contrib')->subdir('raddb')->file('dictionary')->stringify;
@@ -336,7 +373,7 @@ sub match_with_radius {
 
   $radius->add_attributes(
      { Name => 'User-Name',         Value => $user },
-     { Name => 'User-Password',     Value => $pass }
+     { Name => 'User-Password',     Value => password_octets($pass) }
   );
 
   if ($conf->{'vsa'}) {
@@ -357,9 +394,23 @@ sub match_with_radius {
   $radius->send_packet(ACCESS_REQUEST);
 
   my $type = $radius->recv_packet();
-  my $radius_return = ($type eq ACCESS_ACCEPT) ? 1 : 0;
+  return 0 unless defined $type and $type eq ACCESS_ACCEPT;
 
-  return $radius_return;
+  # recv_packet() checks this attribute when the reply has it (RFC 3579)
+  if (not grep { $_->{Code} == $MESSAGE_AUTHENTICATOR } $radius->get_attributes) {
+    if ($conf->{'require_message_authenticator'} // 1) {
+      error sprintf 'RADIUS login for %s refused: the reply has no Message-Authenticator.'
+        .' Update the RADIUS server to send one, or set'
+        .' require_message_authenticator: false under radius to accept such replies.', $user;
+      return 0;
+    }
+    warning 'The RADIUS server sends no Message-Authenticator in its replies.'
+      .' Update it, then remove require_message_authenticator: false from the'
+      .' radius setting.'
+      unless $WARNED_MESSAGE_AUTHENTICATOR++;
+  }
+
+  return 1;
 }
 
 sub match_with_tacacs {

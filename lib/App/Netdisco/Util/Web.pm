@@ -27,6 +27,8 @@ our @EXPORT_OK = qw/
   request_is_api_search
   trusted_client_address
   job_client_address
+  peer_is_trusted_proxy
+  password_octets
   warn_forwarded_address_ignored
   device_display_name
   page_title
@@ -198,6 +200,17 @@ sub job_client_address {
   return ($address || '127.0.0.1');
 }
 
+=head2 peer_is_trusted_proxy
+
+True if the peer that opened the connection is named in the C<trusted_proxies>
+setting, and so may speak for its clients in request headers.
+
+=cut
+
+sub peer_is_trusted_proxy {
+  return _is_trusted_proxy(_socket_peer_address());
+}
+
 =head2 warn_forwarded_address_ignored( $what )
 
 Log that C<$what> refused a client whose request carried a forwarded header
@@ -246,6 +259,20 @@ sub sql_match {
   $text =~ s/\%+/%/g;
 
   return ( wantarray ? ($text, {-ilike => $text}) : $text );
+}
+
+=head2 password_octets( $password )
+
+The bytes to hash for a password. One that has characters above U+00FF is
+encoded. Any other is returned as it is, so that its stored hash still matches.
+
+=cut
+
+sub password_octets {
+  my $password = shift;
+  utf8::encode($password)
+    if defined $password and $password =~ m/[^\x00-\xFF]/;
+  return $password;
 }
 
 =head2 sort_port( $a, $b )
@@ -786,14 +813,29 @@ sub _tacacs_install_commands {
 =head2 tacacs_startup_warning
 
 Returns the warning the web application logs at startup when TACACS+ is
-configured but Authen::TacacsPlus cannot be loaded, otherwise undef.
+configured but Authen::TacacsPlus cannot be loaded, or is used with a server on
+another host, as the protocol does not protect its replies. Otherwise undef.
 
 =cut
 
 sub tacacs_startup_warning {
   return undef unless tacacs_configured();
-  my $advice = tacacs_unavailable() or return undef;
-  return "TACACS+ is configured, but $advice";
+  my $advice = tacacs_unavailable();
+  return "TACACS+ is configured, but $advice" if $advice;
+
+  my @remote = _tacacs_hosts_on_the_network() or return undef;
+  return sprintf 'TACACS+ does not protect its replies on the network. Use a protected'
+    .' path to %s, such as a tunnel (IPsec, WireGuard,'
+    .' stunnel), or use LDAP with verified certificates.', join(', ', @remote);
+}
+
+# the setting is one list of options for Authen::TacacsPlus, or a list of them
+sub _tacacs_hosts_on_the_network {
+  my @servers = @{ setting('tacacs') };
+  @servers = ([@servers]) unless ref $servers[0];
+  my @hosts = map { my %options = @$_; $options{Host} }
+              grep { ref [] eq ref $_ and not @$_ % 2 } @servers;
+  return grep { defined and not m/^(?:localhost|127(?:\.[0-9]+){3}|::1)$/i } @hosts;
 }
 
 =head2 ldap_tls_startup_warnings

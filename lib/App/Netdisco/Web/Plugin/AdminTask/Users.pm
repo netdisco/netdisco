@@ -8,6 +8,7 @@ use Dancer::Plugin::Passphrase;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::Token 'random_token';
+use App::Netdisco::Util::Web 'password_octets';
 use List::MoreUtils 'uniq';
 use Digest::MD5 ();
 
@@ -24,7 +25,7 @@ sub _sanity_ok {
 }
 
 sub _make_password {
-  my $pass = (shift || passphrase->generate_random);
+  my $pass = password_octets(shift || passphrase->generate_random);
   if (setting('safe_password_store')) {
       return passphrase($pass)->generate;
   }

@@ -40,8 +40,14 @@ allow_permanent_tokens: false
 request_size_limits:
   default: 4
   api: 32
+login_failure_limits:
+  minutes: 15
+  per_address: 10
+  per_account: 100
 tacacs: {}
-radius: {}
+radius:
+  # refuse a reply that has no Message-Authenticator
+  require_message_authenticator: true
 ldap: {}
 #  servers: []
 #  user_string: 'MYDOMAIN\%USER%'
@@ -1120,7 +1126,8 @@ template: 'netdisco_template_toolkit'
 route_cache: true
 appname: 'Netdisco'
 behind_proxy: false
-# proxies whose X-Forwarded-For is believed; usual ACL forms
+# proxies whose X-Forwarded-For and (with trust_x_remote_user) X-REMOTE_USER
+# are believed; usual ACL forms
 trusted_proxies:
   - '127.0.0.1'
   - '::1'

@@ -37,4 +37,10 @@ subtest 'loginRoute__the_collapse__is_applied_to_the_redirect_target' => sub {
     'the login route redirects to the checked target, not the raw parameter';
 };
 
+subtest 'returnUrl__a_scheme_inside_a_scheme__redirects_to_the_front_page' => sub {
+  is redirect_target($_), '/', $_ for
+    'http:https://elsewhere.example/x', 'http:http:elsewhere.example', 'javascript:x';
+  is redirect_target('?q=1'), '/?q=1', 'a query on its own is kept';
+};
+
 done_testing;

@@ -38,6 +38,14 @@ device_auth:
 # ```````````````````````````````````````````````````````
 #domain_suffix: ['.example.com']
 
+# failed logins to allow in this many minutes, for one user from one address,
+# and for one user from all addresses (0 is no limit)
+# ````````````````````````````````````````````````````````````
+#login_failure_limits:
+#  minutes: 15
+#  per_address: 10
+#  per_account: 100
+
 # when serving over HTTPS this should be uncommented (enabled)
 # ````````````````````````````````````````````````````````````
 #session_secure: true
@@ -140,7 +148,8 @@ device_auth:
 
 # list a reverse proxy on another host or in a container here if you use
 # token_acl or metrics_allow, or they decide on the proxy's address instead
-# of the client's. a proxy on the same host needs nothing.
+# of the client's. trust_x_remote_user needs the proxy listed too, or its
+# X-REMOTE_USER header is not used. a proxy on the same host needs nothing.
 # `````````````````````````````````````````````````````````````````````
 #trusted_proxies:
 #  - '127.0.0.1'
