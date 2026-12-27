@@ -59,4 +59,10 @@ foreach my $case (
     "checkAclNoIpaddrOnly__${address}__@$rules");
 }
 
+# NetAddr::IP looks up any other text as a host name
+ok(App::Netdisco::Util::DNS::is_address_text($_), "isAddressText__${_}__is_true")
+  for '192.0.2.1', '192.0.2.0/24', '192.0.2.1-9', '2001:db8::1', '::ffff:192.0.2.1', '2001:DB8::/32';
+ok(!App::Netdisco::Util::DNS::is_address_text($_), 'isAddressText__' . ($_ // 'undef') . '__is_false')
+  for undef, '', 'sw1', 'abc', 'face.be', 'a.b:c.example', '192.0.2.1.example.net';
+
 done_testing;

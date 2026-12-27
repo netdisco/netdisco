@@ -5,6 +5,7 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
+use App::Netdisco::Util::DNS 'is_address_text';
 use App::Netdisco::Util::L3Domain qw/results_span_domains label_rows_by_domain/;
 use NetAddr::IP::Lite ':lower';
 use POSIX qw/strftime/;
@@ -48,7 +49,7 @@ get '/ajax/content/report/ipinventory' => require_login sub {
     # Default to something simple with no results to prevent
     # "Search failed!" error
     (my $subnet = (param('subnet') || '0.0.0.0/32')) =~ s/\s//g;
-    $subnet = NetAddr::IP::Lite->new($subnet);
+    $subnet = (is_address_text($subnet) ? NetAddr::IP::Lite->new($subnet) : undef);
     $subnet = NetAddr::IP::Lite->new('0.0.0.0/32')
       if (! $subnet) or ($subnet->addr eq '0.0.0.0');
 

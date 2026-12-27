@@ -9,7 +9,7 @@ use Dancer::Plugin::Auth::Extensible;
 use App::Netdisco::JobQueue 'jq_insert';
 use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::Web 'job_client_address';
-use App::Netdisco::Util::DNS 'ipv4_from_hostname';
+use App::Netdisco::Util::DNS qw/ipv4_from_hostname is_address_text/;
 use App::Netdisco::Util::Port qw/device_acl_by_role_check port_custom_field_check action_changes_acl/;
 use NetAddr::IP::Lite;
 use Try::Tiny;
@@ -225,6 +225,9 @@ swagger_path {
   # as /ajax/portcontrol scopes the same edit from the web
   my $scoped = not user_has_role('api_admin');
 
+  # a time limit for all of the lookups below
+  my $lookups_end = time + 10;
+
   foreach my $job (@$jobs) {
       send_error('Malformed job', 400) if ref $job ne ref {};
       send_error('Malformed job', 400) if !defined $job->{action};
@@ -241,8 +244,12 @@ swagger_path {
       my $refusal = App::Netdisco::Backend::Job->refused_overrides($job);
       send_error($refusal, 403) if $refusal;
 
-      if ($job->{device} and not NetAddr::IP::Lite->new($job->{device})) {
-          my $ip = ipv4_from_hostname($job->{device})
+      if ($job->{device} and not (is_address_text($job->{device})
+                                  and NetAddr::IP::Lite->new($job->{device}))) {
+          send_error('Looking up host names took too long, send addresses instead', 400)
+            if time > $lookups_end;
+          my $ip = ipv4_from_hostname($job->{device},
+            { retry => 2, retrans => 1, udp_timeout => 3, tcp_timeout => 3 })
             or return send_error("Cannot resolve hostname: $job->{device}", 400);
           $job->{device} = $ip;
       }

@@ -10,7 +10,7 @@ use NetAddr::IP::Lite ':lower';
 
 use base 'Exporter';
 our @EXPORT = ();
-our @EXPORT_OK = qw/hostname_from_ip ipv4_from_hostname/;
+our @EXPORT_OK = qw/hostname_from_ip ipv4_from_hostname is_address_text/;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
 =head1 NAME
@@ -81,16 +81,33 @@ sub hostname_from_ip {
   return undef;
 }
 
-=head2 ipv4_from_hostname( $name )
+=head2 is_address_text( $text )
+
+True if C<$text> has the characters of an IP address, prefix or range alone.
+Check this before passing text to L<NetAddr::IP>, which looks up anything else as
+a host name.
+
+=cut
+
+sub is_address_text {
+  my $text = shift;
+  return ((defined $text
+    and $text =~ m{\A(?:[0-9./-]+|[0-9a-f./-]*:[0-9a-f:./-]*)\z}i) ? 1 : 0);
+}
+
+=head2 ipv4_from_hostname( $name, \%opts? )
 
 Given a host name will return the first IPv4 address.
+
+Takes the same C<%opts> as C<hostname_from_ip>, and without them uses the
+resolver's own defaults. A web request should pass some, to keep it short.
 
 Returns C<undef> if no A record exists for the name.
 
 =cut
 
 sub ipv4_from_hostname {
-  my $name = shift;
+  my ($name, $opts) = @_;
   return undef unless $name;
   my $ETCHOSTS = setting('dns')->{'ETCHOSTS'};
 
@@ -101,6 +118,9 @@ sub ipv4_from_hostname {
   }
 
   my $res   = Net::DNS::Resolver->new;
+  foreach my $option (qw/tcp_timeout udp_timeout retry retrans/) {
+      $res->$option($opts->{$option}) if $opts and $opts->{$option};
+  }
   my $query = $res->search($name);
 
   if ($query) {

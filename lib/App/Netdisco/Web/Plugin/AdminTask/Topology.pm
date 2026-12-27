@@ -6,6 +6,7 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
+use App::Netdisco::Util::DNS 'is_address_text';
 use App::Netdisco::Util::Device 'get_device';
 use App::Netdisco::Util::Port qw/port_acl_check port_acl_by_role_check/;
 
@@ -30,6 +31,9 @@ sub _topology_ok {
 }
 
 sub _sanity_ok {
+    # addresses only, and no host names
+    return 0 unless is_address_text(param('dev1')) and is_address_text(param('dev2'));
+
     my $dev1 = NetAddr::IP::Lite->new(param('dev1'));
     return 0 unless ($dev1 and $dev1->addr ne '0.0.0.0');
 
