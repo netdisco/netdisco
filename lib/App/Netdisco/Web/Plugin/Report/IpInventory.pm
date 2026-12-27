@@ -67,6 +67,10 @@ get '/ajax/content/report/ipinventory' => require_login sub {
     # server-side to provide user feedback
     $limit = 8192 if $limit > 8192;
 
+    # the row limit applies only after every address has a row
+    send_error('The "never" option needs a subnet of /16 or smaller', 400)
+      if $never and $subnet->bits == 32 and $subnet->masklen < 16;
+
     my @results = schema(vars->{'tenant'})->resultset('DeviceIp')->ip_inventory($subnet, {
         never  => $never,
         age_invert => $agenot,
