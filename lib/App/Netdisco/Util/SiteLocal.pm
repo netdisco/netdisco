@@ -327,6 +327,16 @@ my @RULES = (
              . 'own script, update that library to a build that needs no '
              . 'jQuery, or drop it, rather than rewriting its calls.',
   },
+  {
+    name    => 'table-column-render',
+    release => '2.123000',
+    # a column object written on one line which names its data and no render
+    pattern => qr/\{\s*"data"\s*:\s*"[^"]*"(?:\s*,\s*"(?!render")[^"]*"\s*:\s*(?:"[^"]*"|[\w.]+))*\s*\}/,
+    advice  => 'a table whose rows arrive as JSON now shows a column that '
+             . 'names no render as text. Add "render":"escape" for text, or '
+             . '"render":"raw" where the server builds the markup of the '
+             . 'cell. A table whose rows are in the page is not affected.',
+  },
 );
 
 # Rules that fault what a file does NOT contain, so a finding has no line.
