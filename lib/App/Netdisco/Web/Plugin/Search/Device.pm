@@ -141,7 +141,9 @@ get '/ajax/content/search/device' => require_login sub {
     $rs_columns = $rs_columns->columns( $select->{columns} );
     $rs_columns = $rs_columns->search(undef, {
       join => 'community',
-      '+columns' => [{ device_auth_tag => 'community.snmp_auth_tag_read' }],
+      # not the tag of an entry that has only a community
+      '+columns' => [{ device_auth_tag =>
+        \'CASE WHEN community.snmp_auth_tag_read = me.snmp_comm THEN NULL ELSE community.snmp_auth_tag_read END' }],
     }) if $select->{want_tag};
 
     my $rs;

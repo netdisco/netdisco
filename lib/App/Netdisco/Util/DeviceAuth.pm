@@ -43,6 +43,7 @@ sub fixup_device_auth {
 
   my $config = ((scalar @$da) ? $da : $sa);
   my @new_stanzas = ();
+  my $lone_communities = 0;
 
   # new style snmp config
   foreach my $stanza (@$config) {
@@ -53,9 +54,10 @@ sub fixup_device_auth {
       $stanza = $stanza->{$tag};
 
       # corner case: untagged lone community
+      # (numbered, because tags are shown and logged)
       if ($tag eq 'community') {
-          $tag = $stanza;
-          $stanza = {community => $tag};
+          $tag = 'community_'. ++$lone_communities;
+          $stanza = {community => $stanza};
       }
     }
 

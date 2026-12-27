@@ -60,7 +60,9 @@ sub get_communities {
   $mode ||= 'read';
 
   my $seen_tags = {}; # for cleaning community table
-  my $config = (setting('device_auth') || []);
+  # an entry that says read: false or write: false is not for that use
+  my $config = [ grep { $_->{$mode} or not exists $_->{$mode} }
+                      @{ setting('device_auth') || [] } ];
   my @communities = ();
 
   # first of all, use external command if configured
@@ -178,8 +180,15 @@ sub snmp_vrf_context {
     $device->ip, ($instance->{name} // ''), $snmp->snmp_ver, $snmp->class;
   # a failed update() keeps the previous session, which is in another context
   my $switched = $v3 ? $snmp->update(Context => $name)
-                     : $snmp->update(Community => sprintf($name, $snmp->snmp_comm));
+                     : $snmp->update(Community => _vrf_community($name, $snmp->snmp_comm));
   return ($switched ? 1 : 0);
+}
+
+# replaces %s with the community and %% with a percent sign, and nothing else
+sub _vrf_community {
+  my ($template, $community) = @_;
+  $template =~ s/%([%s])/$1 eq 's' ? $community : '%'/ge;
+  return $template;
 }
 
 sub _reindex {

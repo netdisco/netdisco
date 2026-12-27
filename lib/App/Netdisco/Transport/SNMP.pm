@@ -194,11 +194,17 @@ sub _snmp_connect_generic {
     : get_communities($device, $mode);
 
   # which SNMP versions to try and in what order
-  my @versions =
-    ( acl_matches($device->ip, 'snmpforce_v3') ? (3)
-    : acl_matches($device->ip, 'snmpforce_v2') ? (2)
-    : acl_matches($device->ip, 'snmpforce_v1') ? (1)
-    : (reverse (1 .. (setting('snmpver') || 3))) );
+  my $forced = ( $snmp_args{Offline} ? undef
+    : acl_matches($device, 'snmpforce_v3') ? 3
+    : acl_matches($device, 'snmpforce_v2') ? 2
+    : acl_matches($device, 'snmpforce_v1') ? 1 : undef );
+  my @versions = ($forced ? ($forced) : (reverse (1 .. (setting('snmpver') || 3))));
+
+  # only entries that suit the forced version
+  @communities = grep { $_ and (exists $_->{community} xor $forced == 3) } @communities
+    if $forced;
+  debug sprintf '[%s] no device_auth entry suits snmpforce_v%s', $device->ip, $forced
+    if $forced and not scalar @communities;
 
   # use existing or new device class
   my @classes = ($useclass || 'SNMP::Info');
@@ -213,12 +219,15 @@ sub _snmp_connect_generic {
   my $tag_name = 'snmp_auth_tag_'. $mode;
   my $stored_tag = eval { $device->community->$tag_name };
 
-  if ($device->in_storage and $stored_tag) {
-      debug sprintf '[%s:%s] try_connect with cached tag %s',
-          $snmp_args{DestHost}, $snmp_args{RemotePort}, $stored_tag;
-
+  if ($device->in_storage and $stored_tag and scalar @communities) {
       my $comm = $communities[0];
-      my $ver = (exists $comm->{community} ? 2 : 3);
+      # a tag that is not in device_auth now may be from an older configuration
+      my $is_known = (($comm->{tag} // '') eq $stored_tag);
+      debug sprintf '[%s:%s] try_connect with %s',
+          $snmp_args{DestHost}, $snmp_args{RemotePort},
+          ($is_known ? "cached tag $stored_tag" : 'last known credentials');
+
+      my $ver = (exists $comm->{community} ? ($forced || 2) : 3);
       my %local_args = (%snmp_args,
         Version => $ver, Retries => 0, Timeout => $snmp_fast_connect_timeout);
         
@@ -238,7 +247,7 @@ sub _snmp_connect_generic {
 
   # try the communities in a fast pass using best version
 
-  VERSION: foreach my $ver (3, 2) {
+  VERSION: foreach my $ver ($forced ? ($forced) : (3, 2)) {
       my %local_args = (%snmp_args,
         Version => $ver, Retries => 0, Timeout => $snmp_fast_connect_timeout);
 
@@ -376,17 +385,20 @@ sub _try_read {
     ? $device->update({snmp_ver => $info->snmp_ver})
     : $device->set_column(snmp_ver => $info->snmp_ver);
 
-  if ($comm->{community}) {
-      my $new_comm = (($info->snmp_ver and ($info->snmp_ver == 3))
-        ? undef : $comm->{community});
+  # also when v3 connects, which needs no stored community
+  my $is_v3 = ($info->snmp_ver and $info->snmp_ver == 3);
+  if ($comm->{community} or $is_v3) {
+      my $new_comm = ($is_v3 ? undef : $comm->{community});
       $device->in_storage
         ? $device->update({snmp_comm => $new_comm})
         : $device->set_column(snmp_comm => $new_comm);
   }
 
   # regardless of device in storage, save the hint
-  $device->update_or_create_related('community',
-    {snmp_auth_tag_read => $comm->{tag}}) if $comm->{tag};
+  $device->update_or_create_related('community', {
+    ($comm->{tag} ? (snmp_auth_tag_read => $comm->{tag}) : ()),
+    ($is_v3 ? (snmp_comm_rw => undef) : ()),
+  }) if $comm->{tag} or ($is_v3 and $device->in_storage);
 
   return $info;
 }
@@ -405,7 +417,9 @@ sub _try_write {
   # one of these two cols must be set
   $device->update_or_create_related('community', {
     ($comm->{tag} ? (snmp_auth_tag_write => $comm->{tag}) : ()),
-    ($comm->{community} ? (snmp_comm_rw => $comm->{community}) : ()),
+    # (as in _try_read)
+    (($info->snmp_ver and $info->snmp_ver == 3) ? (snmp_comm_rw => undef)
+      : $comm->{community} ? (snmp_comm_rw => $comm->{community}) : ()),
   });
 
   return $info;
