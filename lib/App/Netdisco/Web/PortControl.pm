@@ -6,7 +6,10 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::JobQueue qw/jq_insert jq_userlog/;
-use App::Netdisco::Util::Port qw/device_acl_by_role_check port_custom_field_check action_changes_acl/;
+use App::Netdisco::Util::Port qw/
+  device_acl_by_role_check port_custom_field_check action_changes_acl
+  custom_field_setting_check
+/;
 use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::Configuration qw/split_params_to_config/;
 use App::Netdisco::Util::Web qw/job_client_address logged_client_address/;
@@ -93,6 +96,12 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
     send_error('Port is outside your port control role', 403)
       unless user_has_role('admin') or $action !~ m/^cf_/ or not param('port')
           or port_custom_field_check( param('device'), param('port'), logged_in_user );
+
+    send_error('The field cannot be changed here. Netdisco fills it from the device'
+      .' (snmp_object in custom_fields), or its no and only lists leave out this'
+      .' device or port.', 403)
+      unless user_has_role('admin') or $action !~ m/^cf_/
+          or custom_field_setting_check( $action, param('device'), param('port') );
 
     schema(vars->{'tenant'})->txn_do(sub {
       if (param('port')) {

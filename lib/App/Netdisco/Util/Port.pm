@@ -5,7 +5,7 @@ use Dancer::Plugin::DBIC 'schema';
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Util::Device 'get_device';
-use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only/;
+use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only permitted_by_acl/;
 
 use base 'Exporter';
 our @EXPORT = ();
@@ -13,6 +13,7 @@ our @EXPORT_OK = qw/
   port_acl_service port_acl_pvid port_acl_name
   port_acl_check port_acl_by_role_check device_acl_by_role_check
   port_custom_field_check action_changes_acl device_change_check
+  custom_field_setting_check
   get_port get_iid get_powerid
   is_vlan_subinterface port_has_phone port_has_wap
   to_speed
@@ -322,6 +323,32 @@ sub port_custom_field_check {
   ($device, my $port) = get_port($device, $portname);
   return false unless $device and $port;
   return port_acl_by_role_check($port, $device, $user);
+}
+
+=head2 custom_field_setting_check( $action, $device, $portname? )
+
+Checks a custom field's own entry in C<custom_fields> before a web or API
+route writes it, as the pages do before they offer it.
+
+Returns false if Netdisco fills the field itself (C<snmp_object>), or if its
+C<no> and C<only> lists leave out the device (for a port's field, the port).
+C<editable> is not checked: it says what the pages offer, and the API writes a
+field without it.
+
+=cut
+
+sub custom_field_setting_check {
+  my ($action, $device, $portname) = @_;
+  my ($config) = grep {$_->{name} and ('cf_'. $_->{name}) eq $action}
+    @{ setting('custom_fields')->{$portname ? 'device_port' : 'device'} || [] };
+  return true unless $config;
+
+  return false if $config->{snmp_object};
+  return true unless $config->{no} or $config->{only};
+
+  my $thing = ($portname ? scalar get_port($device, $portname)
+                         : get_device($device));
+  return (($thing and permitted_by_acl($thing, $config)) ? true : false);
 }
 
 =head2 port_acl_name( $port, $device?, $user? )
