@@ -7,7 +7,7 @@ use aliased 'App::Netdisco::Worker::Status';
 use App::Netdisco::Transport::SNMP ();
 use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only/;
 use App::Netdisco::Util::FastResolver 'hostnames_resolve_async';
-use App::Netdisco::Util::Device qw/get_device is_discoverable/;
+use App::Netdisco::Util::Device qw/get_device is_discoverable has_address/;
 use App::Netdisco::Util::DNS 'hostname_from_ip';
 use App::Netdisco::Util::SNMP qw/snmp_comm_reindex snmp_vrf_reindex get_mibdirs_shortnames walk_mark
   incomplete_walks incomplete_walks_for incomplete_walk_message incomplete_walk_level/;
@@ -244,12 +244,15 @@ register_worker({ phase => 'early', driver => 'snmp',
     }
   }
 
+  # may connect to the other devices, so not while in the transaction
+  my @duplicates = _duplicates_of($device);
+
   schema('netdisco')->txn_do(sub {
-    if ($device->serial and setting('delete_duplicate_serials')) {
-        my $gone = schema('netdisco')->resultset('Device')->search({
-          ip => { '!=' => $device->ip }, serial => $device->serial,
-        })->delete;
-        debug sprintf ' removed %s devices with the same serial number', ($gone || '0');
+    if (scalar @duplicates) {
+        # and keep where its nodes were seen, as with a device deleted by hand
+        schema('netdisco')->resultset('Device')
+          ->search({ ip => $_->ip })->delete({ archive_nodes => 1 }) for @duplicates;
+        debug sprintf ' removed %s devices with the same serial number', scalar @duplicates;
     }
 
     my $new = ($device->in_storage ? 'existing' : 'new');
@@ -257,6 +260,51 @@ register_worker({ phase => 'early', driver => 'snmp',
     return Status->done(sprintf 'Successful discover for %s device %s', $new, $device->ip);
   });
 });
+
+# Records of the device under an address that it had before. A serial number alone
+# does not identify them.
+sub _duplicates_of {
+  my $device = shift;
+  return () unless $device->serial and setting('delete_duplicate_serials');
+
+  # with those that suit only the other device, or it would seem not to answer
+  my @device_auth = grep { ($_->{driver} || 'snmp') eq 'snmp'
+                           and ($_->{action} || 'discover') =~ m/^discover(?:::|$)/i }
+    @{ $App::Netdisco::Worker::Runner::UNREDUCED_DEVICE_AUTH || setting('device_auth') || [] };
+
+  # a silent device takes long to give up on, and what is left can wait
+  my $tests_end = time + 60;
+
+  my @duplicates = ();
+  foreach my $other (schema('netdisco')->resultset('Device')->search({
+      ip => { '!=' => $device->ip }, map {($_ => $device->$_)} qw/serial vendor model/ })->all) {
+
+    my $reason = has_address($other, $device->ip) ? undef
+      : (time > $tests_end)                       ? 'there was no time left to test it'
+      : not(_can_be_tested($other, \@device_auth)) ? 'this backend cannot test it'
+      : App::Netdisco::Transport::SNMP->test_connection( $other->ip, $other, \@device_auth )
+                                                  ? 'it still answers' : undef;
+    if ($reason) {
+      info sprintf ' [%s] device - %s has the same serial number, but is kept as %s',
+        $device->ip, $other->ip, $reason;
+      next;
+    }
+    push @duplicates, $other;
+  }
+  return @duplicates;
+}
+
+# a device that this backend may not contact, or has no credentials for, seems
+# silent whether it is there or not
+sub _can_be_tested {
+  my ($other, $device_auth) = @_;
+  return 0 if $other->is_pseudo or not is_discoverable($other);
+  return 1 if setting('get_credentials') or setting('get_community');
+  return scalar grep {
+    not ($_->{no} and acl_matches($other, $_->{no}))
+    and (not $_->{only} or acl_matches_only($other, $_->{only}))
+  } @$device_auth;
+}
 
 register_worker({ phase => 'early', driver => 'snmp',
     title => 'cancel if device canonical IP is known to another device'}, sub {

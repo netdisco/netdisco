@@ -5,13 +5,14 @@ use Dancer::Plugin::DBIC 'schema';
 
 use App::Netdisco::Util::SNMP qw/get_communities get_mibdirs/;
 use App::Netdisco::Util::Device 'get_device';
-use App::Netdisco::Util::Permission 'acl_matches';
+use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only/;
 use App::Netdisco::Util::Worker 'strip_bind_values';
 use App::Netdisco::Util::Snapshot qw/load_cache_for_device add_snmpinfo_aliases fixup_browser_from_aliases/;
 
 use SNMP::Info;
 use Try::Tiny;
 use Module::Load ();
+use Scope::Guard 'guard';
 use NetAddr::IP::Lite ':lower';
 use List::Util qw/pairkeys pairfirst/;
 use Scalar::Util qw/blessed refaddr/;
@@ -70,11 +71,19 @@ sub reader_for {
     = _snmp_connect_generic('read', $device, $useclass));
 }
 
-=head1 test_connection( $ip )
+=head1 test_connection( $ip, $known_device?, \@device_auth? )
 
 Similar to C<reader_for> but will use the literal IP address passed, and does
 not support specifying the device class. The purpose is to test the SNMP
 connectivity to the device before a renumber.
+
+Pass the device as it is known now as C<$known_device>, so that the C<no> and
+C<only> lists in C<device_auth> can be checked for its properties together with
+the new address.
+
+While a job runs, C<device_auth> holds only what suits the device of that job.
+To test the connection to some other device, pass all of it as
+C<\@device_auth>. What does not suit the address is left out in any case.
 
 Attempts to have no side effect, however there will be a stored SNMP
 authentication hint (tag) in the database if the connection is successful.
@@ -84,18 +93,34 @@ Returns C<undef> if the connection fails.
 =cut
 
 sub test_connection {
-  my ($class, $ip) = @_;
+  my ($class, $ip, $known_device, $all_device_auth) = @_;
   my $addr = NetAddr::IP::Lite->new($ip) or return undef;
 
   # avoid renumbering to localhost loopbacks
   return undef if $addr->addr eq '0.0.0.0'
                   or acl_matches($addr->addr, 'group:__LOOPBACK_ADDRESSES__');
 
-  my $device = schema(vars->{'tenant'})->resultset('Device')
-    ->new_result({ ip => $addr->addr }) or return undef;
+  # its properties too, for snmpforce_v* rules, but not the community in use,
+  # unless this is the address where it is in use
+  my $devices = schema(vars->{'tenant'})->resultset('Device');
+  my %known = ($known_device ? $known_device->get_columns : ());
+  delete $known{'snmp_comm'}
+    unless $known_device and $known_device->ip eq $addr->addr;
+  delete $known{$_} for
+    grep { not $devices->result_source->has_column($_) } keys %known;
+  my $device = $devices->new_result({ %known, ip => $addr->addr }) or return undef;
 
   my $readers = $class->instance->readers or return undef;
   return $readers->{$device->ip} if exists $readers->{$device->ip};
+
+  # device_auth was reduced for the address that the job started with
+  my $device_auth = setting('device_auth');
+  my $target = { ($known_device ? $known_device->get_columns : ()), ip => $device->ip };
+  my $guard = guard { set(device_auth => $device_auth) };
+  set(device_auth => [ grep {
+    not ($_->{no} and acl_matches($target, $_->{no}))
+    and (not $_->{only} or acl_matches_only($target, $_->{only}))
+  } @{ $all_device_auth || $device_auth || [] } ]);
 
   debug sprintf 'snmp reader cache warm: [%s]', $device->ip;
   return ($readers->{$device->ip} = _snmp_connect_generic('read', $device));

@@ -23,6 +23,10 @@ use Moo::Role;
 use namespace::clean;
 
 with 'App::Netdisco::Worker::Loader';
+# all of device_auth while a job runs, as the setting then holds only what suits
+# the device of the job
+our $UNREDUCED_DEVICE_AUTH;
+
 has 'job' => ( is => 'rw' );
 
 # mixin code to run workers loaded via plugins
@@ -58,6 +62,8 @@ sub run {
 
   my @newdeviceauthconf = ();
   my @deviceauthconf = @{ dclone (setting('device_auth') || []) };
+
+  local $UNREDUCED_DEVICE_AUTH = \@deviceauthconf;
 
   # reduce device_auth by only/no and device_auth_tag_hint
   if (ref $job->device) {

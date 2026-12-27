@@ -16,6 +16,7 @@ our @EXPORT_OK = qw/
   get_device
   delete_device
   renumber_device
+  has_address
   match_to_setting
   is_discoverable is_discoverable_now
   is_arpnipable   is_arpnipable_now
@@ -142,6 +143,17 @@ sub renumber_device {
   });
 
   return $happy;
+}
+
+=head2 has_address( $device, $ip )
+
+True if the stored record of C<$device> lists C<$ip> among its addresses.
+
+=cut
+
+sub has_address {
+  my ($device, $ip) = @_;
+  return ($device->device_ips->search({ alias => $ip })->count ? 1 : 0);
 }
 
 =head2 match_to_setting( $type, $setting_name )
