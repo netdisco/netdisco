@@ -8,6 +8,7 @@ use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::JobQueue 'jq_insert';
 use App::Netdisco::Backend::Job;
+use App::Netdisco::Util::Web 'job_client_address';
 use App::Netdisco::Util::DNS 'ipv4_from_hostname';
 use App::Netdisco::Util::Port qw/device_acl_by_role_check/;
 use NetAddr::IP::Lite;
@@ -237,6 +238,9 @@ swagger_path {
         if not user_has_role('api_admin')
            and App::Netdisco::Backend::Job->carries_config_overrides($job);
 
+      my $refusal = App::Netdisco::Backend::Job->refused_overrides($job);
+      send_error($refusal, 403) if $refusal;
+
       if ($job->{device} and not NetAddr::IP::Lite->new($job->{device})) {
           my $ip = ipv4_from_hostname($job->{device})
             or return send_error("Cannot resolve hostname: $job->{device}", 400);
@@ -250,7 +254,7 @@ swagger_path {
       }
 
       $job->{username} = session('logged_in_user');
-      $job->{userip}   = request->remote_address;
+      $job->{userip}   = job_client_address();
   }
 
   my $happy = jq_insert($jobs);

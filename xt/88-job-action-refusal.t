@@ -78,4 +78,11 @@ subtest 'apiQueue__the_refusal__is_applied_before_the_insert' => sub {
   cmp_ok $guard, '<', $insert, 'the refusal comes first';
 };
 
+# the database cuts text at a null character, so what follows one is not kept
+subtest 'actionIsRefused__a_null_character__returns_true' => sub {
+  ok action_is_refused($_), 'refused'
+    for "psql\0", "psql\0x", "\0", "scheduler\0::x", "discover\0";
+  is queued_for("psql\0x"), 0, 'and add_job queues nothing';
+};
+
 done_testing;

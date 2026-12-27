@@ -9,6 +9,7 @@ use App::Netdisco::JobQueue qw/jq_insert jq_userlog/;
 use App::Netdisco::Util::Port qw/device_acl_by_role_check/;
 use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::Configuration qw/split_params_to_config/;
+use App::Netdisco::Util::Web 'job_client_address';
 
 my %action_map = (
   'location' => 'location',
@@ -37,6 +38,9 @@ sub _action_for_field {
 # unescaped "Café=1" would fail to parse and be read as key=value again.
 sub _as_plain_value {
     my $text = shift;
+    # left as they are, to be refused below
+    return $text if not defined $text or ref $text or $text =~ m/\0/;
+
     my ($value, $overrides) = split_params_to_config($text);
     return $text if not $overrides and defined $value and $value eq $text;
     return to_json({ value => $text }, { ascii => 1 });
@@ -68,11 +72,18 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
     my $job_subaction = ($action =~ m/^(?:portname|location|contact)$/
       ? _as_plain_value($subaction) : $subaction);
 
-    send_error('Configuration overrides in a port or value need the admin'
-      .' role. Send the port name and value on their own.', 403)
-      if not user_has_role('admin')
+    # plain text only, for an admin too. The exception is an admin's custom field
+    # edit, which jq_insert writes itself.
+    send_error('Configuration overrides, lists and null characters are not'
+      .' accepted in a port or value. Send the port name and value on their'
+      .' own, as plain text.', 403)
+      if not (user_has_role('admin') and $action =~ m/^cf_/)
          and App::Netdisco::Backend::Job->carries_config_overrides({
            action => $action, port => param('port'), subaction => $job_subaction });
+
+    my $refusal = App::Netdisco::Backend::Job->refused_overrides({
+      action => $action, port => param('port'), subaction => $job_subaction });
+    send_error($refusal, 403) if $refusal;
 
     schema(vars->{'tenant'})->txn_do(sub {
       if (param('port')) {
@@ -98,7 +109,7 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
         action => $action,
         subaction => $job_subaction,
         username => session('logged_in_user'),
-        userip => request->remote_address,
+        userip => job_client_address(),
         log => $log,
       });
     });

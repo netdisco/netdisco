@@ -26,6 +26,7 @@ our @EXPORT_OK = qw/
   request_is_api_report
   request_is_api_search
   trusted_client_address
+  job_client_address
   warn_forwarded_address_ignored
   device_display_name
   page_title
@@ -178,6 +179,23 @@ sub _is_trusted_proxy {
   # check_acl, not the acl_matches wrappers: both answer true for an absent or
   # empty list, which here would trust every peer.
   return check_acl($address, setting('trusted_proxies')) ? true : false;
+}
+
+=head2 job_client_address
+
+The client address to store with a job that a web or API request queues. This
+is C<< request->remote_address >>, or the peer that opened the connection when
+the forwarded header leaves that undefined.
+
+Never returns undef, because a job with no client address is one that
+C<netdisco-do> or the schedule queued. To make a security decision, use
+C<trusted_client_address>.
+
+=cut
+
+sub job_client_address {
+  my $address = (request ? (request->remote_address || _socket_peer_address()) : undef);
+  return ($address || '127.0.0.1');
 }
 
 =head2 warn_forwarded_address_ignored( $what )

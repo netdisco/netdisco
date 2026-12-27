@@ -5,6 +5,7 @@ use aliased 'App::Netdisco::Worker::Status';
 
 use App::Netdisco::Util::Configuration
   qw/parse_params_to_config split_params_to_config/;
+use App::Netdisco::Util::JobAction 'override_is_refused';
 use App::Netdisco::Util::ManagedConfig 'load_managed_config';
 use Hash::Util::FieldHash 'fieldhash';
 
@@ -68,7 +69,8 @@ around BUILDARGS => sub {
 
 Applies any configuration overrides carried in C<port> or C<subaction> to
 this process's configuration, leaving the residual value in their place.
-Only the first call on a job does anything.
+Only the first call on a job does anything. Dies, applying nothing, when the
+job came from the web frontend or the API and C<refused_overrides> refuses it.
 
 =cut
 
@@ -84,6 +86,11 @@ sub apply_config_overrides {
 
   # a residual value can itself parse as an override
   return if $overrides_applied{$job}++;
+
+  # jobs from the web frontend and the API always have a client address
+  my $refusal = (defined $job->userip ? $job->refused_overrides({
+    map {($_ => $job->$_)} qw/action port subaction/ }) : undef);
+  die "$refusal\n" if $refusal;
 
   # The Poller calls this before Runner::run, to keep overrides out of the
   # process title, and Runner::run's own call is then a no-op. Loading
@@ -102,7 +109,8 @@ sub apply_config_overrides {
 =head2 carries_config_overrides( \%spec )
 
 Class method. True when a job queued from C<%spec> would apply configuration
-overrides, as C<apply_config_overrides> reads them. Takes the same keys as
+overrides, as C<apply_config_overrides> reads them. Also true when one of the
+fields it reads holds a reference or a null character. Takes the same keys as
 C<jq_insert>, where C<extra> is an alias for C<subaction>.
 
 =cut
@@ -112,8 +120,16 @@ sub carries_config_overrides {
   my %value = (port => $spec->{port},
                subaction => ($spec->{extra} || $spec->{subaction}));
 
-  return scalar grep { (split_params_to_config($value{$_}))[1] }
+  return scalar grep { _may_hold_overrides($value{$_}) }
                      _override_fields($spec->{action});
+}
+
+# a reference or a null character is not stored as it was sent
+sub _may_hold_overrides {
+  my $value = shift;
+  return false unless defined $value;
+  return true if ref $value or $value =~ m/\0/;
+  return defined ((split_params_to_config($value))[1]);
 }
 
 # hook and custom field jobs keep their subaction as data, and so does the
@@ -123,6 +139,53 @@ sub _override_fields {
   my $action = shift;
   return ('port',
     (($action and $action !~ m/^(?:hook|cf_|scheduler$)/) ? 'subaction' : ()));
+}
+
+=head2 refused_overrides( \%spec )
+
+Class method. Returns a message naming the settings which C<%spec> overrides
+and a job from the web frontend or the API may not, or undef if there are
+none. Takes the same keys as C<carries_config_overrides>. The settings are
+listed in L<App::Netdisco::Util::JobAction>.
+
+Every route that queues a job calls this, so that the user sees the message.
+The backend calls it again on the stored job.
+
+=cut
+
+sub refused_overrides {
+  my ($class, $spec) = @_;
+  my %value = (port => $spec->{port},
+               subaction => ($spec->{extra} || $spec->{subaction}));
+
+  my @values = map { $value{$_} } _override_fields($spec->{action});
+
+  my %refused = map  {($_ => 1)}
+                grep { override_is_refused($_) }
+                map  { keys %{ (split_params_to_config(_as_queued($_)))[1] || {} } }
+                     @values;
+  return undef unless scalar keys %refused;
+
+  return sprintf 'A job from the web or API may not override: %s. Remove that'
+    .' from the port, extra or value, or run the job with netdisco-do on the'
+    .' backend host. Text written as name=value is read as a setting.',
+    join ', ', sort keys %refused;
+}
+
+# the value as the queue stores it
+sub _as_queued {
+  my $value = shift;
+  return { %$value } if ref {} eq ref $value; # copied, as parsing alters it
+  $value = _as_array_text($value) if ref [] eq ref $value;
+  $value =~ s/\0.*//s if defined $value;
+  return $value;
+}
+
+sub _as_array_text {
+  my $list = shift;
+  my @items = map { (ref [] eq ref $_) ? _as_array_text($_)
+                  : (defined $_) ? '"'. (s/(["\\])/\\$1/gr) .'"' : 'NULL' } @$list;
+  return '{'. (join ',', @items) .'}';
 }
 
 =head2 display_name

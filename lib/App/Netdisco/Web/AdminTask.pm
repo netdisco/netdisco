@@ -8,13 +8,19 @@ use Dancer::Plugin::Auth::Extensible;
 use NetAddr::IP qw/:rfc3021 :lower/;
 use Socket qw/inet_pton AF_INET AF_INET6/;
 use App::Netdisco::JobQueue 'jq_insert';
+use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::JobAction 'action_is_refused';
+use App::Netdisco::Util::Web 'job_client_address';
 
 sub add_job {
     my ($action, $device, $extra, $port) = @_;
 
     # a false return is how every caller already reports a job not queued
     return if action_is_refused($action);
+
+    my $refusal = App::Netdisco::Backend::Job->refused_overrides({
+      action => $action, port => $port, extra => $extra });
+    send_error($refusal, 403) if $refusal;
 
     my $net = NetAddr::IP->new($device);
     return if
@@ -33,7 +39,7 @@ sub add_job {
       ($port  ? (port   => $port)    : ()),
       ($extra ? (extra  => $extra)   : ()),
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => job_client_address(),
     }} @hostlist]);
 
     foreach my $h (@hostlist) {
@@ -170,7 +176,7 @@ ajax qr{/ajax/control/admin/(?:\w+/)?renumber} => require_role admin => sub {
       device => $device->addr,
       extra  => $newip->addr,
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => job_client_address(),
     }]);
 
     my $msg = ($happy ? 'Queued job to renumber device %s to %s'

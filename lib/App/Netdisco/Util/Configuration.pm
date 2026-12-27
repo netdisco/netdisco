@@ -20,13 +20,16 @@ our %EXPORT_TAGS = (all => \@EXPORT_OK);
 Users can override or add to Netdisco configuration from the command line,
 or in a job specification in a configured schedule or API-submitted job.
 This in turn overrides the NETDISCO_WITH_CONFIGURATION environment variable.
+A job from the web frontend or the API may not override the settings refused
+by C<override_is_refused> in L<App::Netdisco::Util::JobAction>.
 
 Configuration is provided to a Job in either the C<port> or C<subaction>
 (C<extra>) slots. There is a way to provide configuration when these
 slots are also used for job parameters.
 
 Configuration can be provided directly as JSON, as simple "k1=v1,k2=v2"
-format, or, when job parameters are needed, in a JSON dictionary slot
+format (where C<true> and C<false> become 1 and 0), or, when job parameters
+are needed, in a JSON dictionary slot
 "C<with>" alongside the job parameter in a dictionary slot "C<value>".
 
 When configuration override is provided to BOTH the C<port> and C<subaction>
@@ -212,6 +215,8 @@ sub parse_config_string_to_dict {
       next unless $kv;
       die "bad syntax for subaction, missing =\n" unless $kv =~ m/=/;
       my ($k, $v) = split m/=/, $kv, 2;
+      # true and false are words here, so give them their value
+      $v = (lc $1 eq 'true' ? 1 : 0) if $v =~ m/^\s*(true|false)\s*$/i;
       $dict->{$k} = $v;
   }
 
