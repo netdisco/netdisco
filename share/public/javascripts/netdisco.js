@@ -1415,6 +1415,8 @@ document.addEventListener('DOMContentLoaded', function() {
             function (res) {
               // skip any error reporting for now
               // TODO: fix sanity_ok in Netdisco Web
+              if (res.status === 409) return ndToast.error('A ' + mode + ' of device ' + row.dataset.forDevice + ' is waiting already');
+              if (res.status === 429) return ndToast.error('Too many of your jobs are waiting. Try again once some have finished.');
               if (!res.ok) return ndToast.error('Failed to ' + mode + ' device ' + row.dataset.forDevice);
               ndToast.info('Requested ' + mode + ' for device ' + row.dataset.forDevice);
             },

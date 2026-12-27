@@ -90,6 +90,12 @@ device_auth:
 # ```````````````````````````````````````````````````````````````
 #workers:
 #  tasks: 'AUTO * 2'
+#  memory_limit: 2048
+
+# most new neighbors that one device can queue for discovery at a time. a
+# cable modem headend may need more. (0 is no limit)
+# ```````````````````````````````````````````````````````````````````````
+#neighbor_queue_limit: 500
 
 # number of parallel DNS queries for node names
 # `````````````````````````````````````````````

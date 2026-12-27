@@ -4,7 +4,7 @@ use Dancer qw/:syntax :script/;
 
 use App::Netdisco::Util::Device 'get_device';
 use Module::Load ();
-use Net::OpenSSH;
+use App::Netdisco::Transport::SSH::Session;
 use Try::Tiny;
 
 use base 'Dancer::Object::Singleton';
@@ -107,7 +107,7 @@ sub session_for {
 
   # bit 512 traces the ssh process into files under /tmp
   $Net::OpenSSH::debug = ($ENV{SSH_TRACE} || 0) & ~512;
-  my $ssh = Net::OpenSSH->new(
+  my $ssh = App::Netdisco::Transport::SSH::Session->new(
     $device->ip,
     user => $auth->{username},
     password => $auth->{password},

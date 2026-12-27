@@ -23,6 +23,11 @@ use Dancer qw/:moose :script/;
 BEGIN {
   warning sprintf "App::Netdisco %s backend", ($App::Netdisco::VERSION || 'HEAD');
 
+  # starts this program again, so do it before anything slow. but not for
+  # "perl -c", which would then run the backend instead of checking it
+  use App::Netdisco::Backend::MemoryLimit 'limit_memory';
+  limit_memory($^X, $0, @ARGV) unless $^C;
+
   # this can take a few seconds - only do it once
   use Net::Domain 'hostfqdn';
   info 'resolving backend hostname...';

@@ -36,6 +36,10 @@ trust_x_remote_user: false
 validate_remote_user: false
 api_token_lifetime: 3600
 allow_permanent_tokens: false
+# megabytes, 0 is no limit
+request_size_limits:
+  default: 4
+  api: 32
 tacacs: {}
 radius: {}
 ldap: {}
@@ -691,6 +695,9 @@ bulkwalk_no: []
 bulkwalk_repeaters: 20
 nonincreasing: false
 snmpver: 3
+# megabytes in the reply to one command, 0 is no limit. platforms that work in
+# a terminal session instead have only their timeouts and workers.memory_limit
+ssh_reply_limit: 64
 snmptimeout: 3000000
 snmp_fast_connect_timeout: 200000
 snmpretries: 2
@@ -777,6 +784,8 @@ store_wireless_clients: true
 skip_neighbors: []
 neighbor_no_type: []
 queue_neighbors: true
+# new neighbors queued from one device each time it is discovered, 0 is no limit
+neighbor_queue_limit: 500
 discover_neighbors: true
 discover_routed_neighbors: true
 skip_modules: []
@@ -822,6 +831,8 @@ workers:
   # reserve workers for some actions, as { name: { tasks: N, actions: [...] } }
   queues: {}
   timeout: 600
+  # megabytes of memory (address space) for each backend process, 0 is no limit
+  memory_limit: 2048
   sleep_time: 1
   min_runtime: 0
   max_deferrals: 10
@@ -890,6 +901,8 @@ job_targets_prefix:
   - pingsweep
 
 enable_nonadmin_actions: true
+# waiting jobs for each user without the admin role, 0 is no limit
+nonadmin_job_limit: 100
 nonadmin_actions:
   - discover
   - arpnip

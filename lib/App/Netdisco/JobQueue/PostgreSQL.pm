@@ -17,6 +17,7 @@ our @EXPORT_OK = qw/
   jq_getsome
   jq_locked
   jq_queued
+  jq_waiting
   jq_lock
   jq_defer
   jq_complete
@@ -172,6 +173,17 @@ sub jq_queued {
     device => { '!=' => undef},
     action => $job_type,
     status => 'queued',
+  })->get_column('device')->all;
+}
+
+sub jq_waiting {
+  my $job_type = shift;
+
+  return schema(vars->{'tenant'})->resultset('Admin')->search({
+    device => { '!=' => undef},
+    action => $job_type,
+    status => 'queued',
+    backend => undef,
   })->get_column('device')->all;
 }
 
