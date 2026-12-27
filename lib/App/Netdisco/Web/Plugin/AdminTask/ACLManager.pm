@@ -7,7 +7,7 @@ use Dancer::Plugin::Ajax;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::ManagedConfig
-  qw/acl_txn_do yaml_setting is_reserved_group_name/;
+  qw/acl_txn_do yaml_setting is_reserved_group_name tenant_key/;
 
 register_admin_task({
     tag => "aclmanager",
@@ -78,9 +78,8 @@ ajax '/ajax/control/admin/aclmanager/delete' => require_role setting('defanged_a
       });
     }
 
-    schema('netdisco')->resultset('User')
-      ->search({token_acl => $acl})
-      ->update({token_acl => undef});
+    # token_acl is left on its users: a token naming an ACL that does not
+    # exist is refused
 
     acl_txn_do(sub {
       schema(vars->{'tenant'})->resultset('AccessControlListName')
@@ -138,6 +137,12 @@ ajax '/ajax/control/admin/aclmanager/update' => require_role setting('defanged_a
     schema('netdisco')->resultset('User')
       ->search(\[ '? = ANY(portctl_roles)', $old_acl ])
       ->update({ portctl_roles => \[ 'array_replace(portctl_roles, ?, ?)', $old_acl, $acl ] });
+
+    # tokens are checked against the ACLs of the default tenant only
+    schema('netdisco')->resultset('User')
+      ->search({ token_acl => $old_acl })
+      ->update({ token_acl => $acl })
+      if tenant_key() eq 'netdisco';
 
     return '';
 };

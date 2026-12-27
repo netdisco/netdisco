@@ -337,6 +337,19 @@ my @RULES = (
              . '"render":"raw" where the server builds the markup of the '
              . 'cell. A table whose rows are in the page is not affected.',
   },
+  {
+    name    => 'users-token-acl-option',
+    release => '2.123000',
+    # the condition the shipped ajax/admintask/users.tt had around its
+    # token_acl select, before the select gained an option for a held name
+    # that is not in the list
+    pattern => qr/\[%-?\s*IF\s+host_group_acls\.size\s*>\s*0\s*-?%\]/,
+    advice  => 'the token_acl select in ajax/admintask/users.tt now has an '
+             . 'option for an ACL the user holds that is not in the list. '
+             . 'Without it, saving such a user sends None and removes the '
+             . 'ACL from their API token. Re-copy the select from this '
+             . 'release.',
+  },
 );
 
 # Rules that fault what a file does NOT contain, so a finding has no line.

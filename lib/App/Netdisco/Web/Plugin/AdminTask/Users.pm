@@ -125,7 +125,9 @@ ajax '/ajax/control/admin/users/update' => require_role setting('defanged_admin'
           ldap => \'false', radius => \'false', tacacs => \'false',
           token_auth_only  => \'true',
           token_no_expire  => (param('auth_method') eq 'permanent_token' ? \"true" : \"false"),
-          token_acl        => (param('token_acl') || undef),
+          # kept when the form has no such field
+          (defined param('token_acl')
+            ? (token_acl => (param('token_acl') || undef)) : ()),
           # a permanent token is always a new one
           ($user->token_auth_only ? () : (token => undef, token_from => undef)),
         ) : (
