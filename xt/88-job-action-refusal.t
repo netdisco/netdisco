@@ -36,7 +36,7 @@ sub queued_for {
 
 subtest 'actionIsRefused__a_refused_worker__returns_true' => sub {
   ok action_is_refused($_), "$_ is refused" for qw/
-    hook scheduler psql getapikey dumpconfig dumpinfocache show
+    hook scheduler psql getapikey password dumpconfig dumpinfocache show
   /;
   ok action_is_refused('hook::exec'), 'a namespace under a refused action is refused';
   ok action_is_refused('HOOK'),       'the check is case insensitive';

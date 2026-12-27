@@ -34,7 +34,7 @@ privilege queueing it would otherwise confer.
 =cut
 
 my %refused_action = map {($_ => 1)} qw/
-  hook scheduler psql getapikey dumpconfig dumpinfocache show
+  hook scheduler psql getapikey password dumpconfig dumpinfocache show
 /;
 
 # the backend keys its workers on the lowercased action ahead of the

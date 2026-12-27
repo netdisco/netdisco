@@ -994,6 +994,7 @@ worker_plugins:
   - 'Nbtwalk'
   - 'NodeMonitor'
   - 'Noop'
+  - 'Password'
   - 'PingSweep'
   - 'PortControl'
   - 'PortName'
