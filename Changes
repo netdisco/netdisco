@@ -1,3 +1,9 @@
+2.123002 - tbd
+
+  [BUG FIXES]
+
+  * #1911 remove the temporary copies of share/ that two tests left behind
+
 2.123001 - 2026-12-27
 
   [NOTICE]
