@@ -919,12 +919,12 @@ nonadmin_actions:
 
 enable_python_worklets: true
 python_worker_plugins:
-  - 'discover.nexthopneighbors.main.cli.juniper_junos':
-      only: 'route-server.ip.att.net'
   - 'expire.early'
   - 'linter.main'
   - 'stats.early'
 
+#  - 'discover.nexthopneighbors.main.cli.juniper_junos':
+#      only: 'route-server.ip.att.net'
 #  - 'arpnip.check'
 #  - 'arpnip.nodes.early'
 #  - 'arpnip.nodes.main': ['direct', 'cli', 'snmp']
