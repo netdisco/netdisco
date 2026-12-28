@@ -78,11 +78,18 @@ sub why_not_this_user {
   }
 
   my ($method) = grep { $user->$_ } qw/ldap radius tacacs/;
-  return undef unless $method;
   my %name = (ldap => 'LDAP', radius => 'RADIUS', tacacs => 'TACACS+');
   return 'User %s logs in with '. $name{$method} .', so a password stored here'
     .' would not be used. Change the password on that server, or name another'
-    .' user.';
+    .' user.' if $method;
+
+  return 'User %s has a Permanent Token as the login method, and no password'
+    .' login. Change the method in User Management first, or name another user.'
+    if $user->token_auth_only;
+  return 'User %s exists and is not an administrator, and "-p admin" only makes'
+    .' a new user. Name another user to make one.'
+    if $create and not $user->admin;
+  return undef;
 }
 
 # a new user is the first of an install, as netdisco-deploy makes it
@@ -90,8 +97,10 @@ sub set_random_password {
   my $user = shift;
   my $password = substr(random_token(), 0, 24);
 
-  $user->set_columns({ admin => \'true', port_control => \'true' })
-    unless $user->in_storage;
+  # new credentials end the token, see credential_stamp
+  $user->set_columns($user->in_storage
+    ? { token => undef, token_from => undef, token_no_expire => \'false' }
+    : { admin => \'true', port_control => \'true' });
 
   $user->set_column(password => (setting('safe_password_store')
     ? passphrase($password)->generate->rfc2307

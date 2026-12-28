@@ -32,6 +32,7 @@ use App::Netdisco::Util::JobAction 'action_is_refused';
   sub username { $_[0]->{columns}->{username} }
   sub ldap { $_[0]->{columns}->{ldap} } sub radius { $_[0]->{columns}->{radius} }
   sub tacacs { $_[0]->{columns}->{tacacs} }
+  sub admin { $_[0]->{columns}->{admin} } sub token_auth_only { $_[0]->{columns}->{token_auth_only} }
   sub set_columns { my ($self, $new) = @_; $self->{columns}->{$_} = $new->{$_} for keys %$new; return $self }
   sub set_column { $_[0]->{columns}->{ $_[1] } = $_[2]; return $_[2] }
   sub update_or_insert { $_[0]->{stored} = 1; return $_[0] }
@@ -59,6 +60,15 @@ ok passphrase($second)->matches($reader->{columns}->{password}),
   'setRandomPassword__existing_user__stores_the_new_hash';
 isnt $second, $password, 'setRandomPassword__second_call__returns_another_password';
 
+# a new password ends the API token, as it does in the web interface
+my $holder = stored_user(username => 'holder', password => 'old', token => 'abc', token_from => 1,
+  token_no_expire => \'true', token_acl => 'office');
+set_password($holder);
+is_deeply [ @{ $holder->{columns} }{qw/token token_from/}, ${ $holder->{columns}->{token_no_expire} } ],
+  [undef, undef, 'false'], 'setRandomPassword__existing_user_with_a_token__ends_the_token';
+is $holder->{columns}->{token_acl}, 'office', 'setRandomPassword__existing_user_with_a_token__keeps_its_ACL_name';
+ok !exists $new->{columns}->{token}, 'setRandomPassword__new_user__sets_no_token_columns';
+
 {
   my $before = setting('safe_password_store');
   set safe_password_store => 0;
@@ -81,6 +91,13 @@ foreach my $method (qw/ldap radius tacacs/) {
 }
 like why_not(stored_user(username => 'remote', tacacs => 1), 0), qr/TACACS\+/,
   'whyNotThisUser__tacacs_user__names_the_method_in_full';
+
+like why_not(stored_user(username => 'svc', token_auth_only => 1), $_), qr/Permanent Token/,
+  'whyNotThisUser__user_with_a_permanent_token_only__is_refused' for 0, 1;
+like why_not(stored_user(username => 'reader', admin => 0), 1), qr/not an administrator.*only makes a new user/,
+  'whyNotThisUser__admin_option_for_an_existing_user_who_is_not_one__is_refused';
+is why_not(stored_user(username => 'admin', admin => 1), 1), undef,
+  'whyNotThisUser__admin_option_for_an_existing_admin__is_accepted';
 
 # the user is looked up by the exact name first, then without regard to case
 { package FakeUsers;

@@ -49,6 +49,8 @@ sub _spend_password_check {
 
 sub get_user_details {
     my ($self, $username) = @_;
+    # a name is text
+    return undef if ref $username;
 
     my $settings = $self->realm_settings;
     my $database = schema($settings->{schema_name})
@@ -438,11 +440,12 @@ my $WARNED_MESSAGE_AUTHENTICATOR = 0;
 
 sub match_with_radius {
   my($self, $pass, $user) = @_;
-  return unless setting('radius') and ref {} eq ref setting('radius');
-
   my $conf = setting('radius');
+  return unless ref {} eq ref $conf and $conf->{'server'};
+
   my $servers = (ref [] eq ref $conf->{'server'}
     ? $conf->{'server'} : [$conf->{'server'}]);
+  return unless scalar @$servers;
   my $radius = Authen::Radius->new(
     NodeList => $servers,
     Secret   => $conf->{'secret'},

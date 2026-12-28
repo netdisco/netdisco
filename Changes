@@ -1,3 +1,33 @@
+2.123001 - tbd
+
+  [ENHANCEMENTS]
+
+  * User Management: change or remove the ACL of an API token for a user of
+    any login method
+  * User Management: a new password or login method ends the user's API
+    token, and keeps the ACL for the next one
+  * ACL Manager: refuse a rename onto a name that an API token is still
+    limited to, and say which users to change first
+  * ACL Manager: a new or emptied ACL whose name an API token is limited to
+    starts by matching no address
+  * netdisco-do password: also ends the user's API token, and refuses a
+    Permanent Token user and -p admin for a user who is not an administrator
+  * checksitelocal: report a users.tt copy that cannot change a held token ACL
+
+  [BUG FIXES]
+
+  * API: on a /t/<tenant>/ path a token's ACL is always read from the default
+    tenant
+  * Login: refuse a user name that is not text
+  * User Management: offer RADIUS only when a RADIUS server is set
+  * RADIUS: skip the RADIUS check when no server is set
+  * User log: no logout entry for a session that is no longer current
+  * Settings: a login_failure_limits or request_size_limits that is not a
+    dictionary sets no limit, and neither does a limit in it that is not a
+    number
+  * ACL Editor: a page that was open while its ACL was renamed saves a
+    change to the renamed ACL, and cannot add rules under the old name
+
 2.123000 - 2026-12-27
 
   [NOTICE]

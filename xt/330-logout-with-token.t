@@ -99,4 +99,30 @@ subtest 'logout__no_token_and_no_session__changes_nothing' => sub {
   is_deeply [ @updates, @logged ], [], 'nothing is cleared or logged';
 };
 
+sub logout_with_session {
+  my %session = @_;
+  @updates = @logged = ();
+  Dancer::Cookies->init;
+  session($_ => $session{$_}) for keys %session;
+  return dancer_response(GET => '/logout', { headers => [ 'Accept' => 'application/json' ] });
+}
+
+# FakeSchema finds no row, as for the guest of no_auth or a user that a proxy
+# names without validate_remote_user; such a session is current all the same
+subtest 'logout__current_session_of_user_with_no_row__is_logged' => sub {
+  is_empty_reply(logout_with_session(logged_in_user => 'guest',
+    logged_in_stamp => App::Netdisco::Web::AuthN::credential_stamp('guest')));
+  is_deeply \@logged, [[ 'guest', 'Logout (API)' ]], 'the logout is logged';
+};
+
+subtest 'logout__session_made_before_credentials_changed__is_not_logged' => sub {
+  is_empty_reply(logout_with_session(logged_in_user => 'alice', logged_in_stamp => 'an-earlier-stamp'));
+  is_deeply [ @updates, @logged ], [], 'nothing is cleared or logged';
+};
+
+subtest 'logout__session_with_no_stamp__is_not_logged' => sub {
+  is_empty_reply(logout_with_session(logged_in_user => 'olduser'));
+  is_deeply [ @updates, @logged ], [], 'nothing is cleared or logged';
+};
+
 done_testing;

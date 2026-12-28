@@ -7,7 +7,7 @@ use Dancer::Plugin::Ajax;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::ManagedConfig
-  qw/acl_txn_do yaml_setting is_reserved_group_name tenant_key/;
+  qw/acl_txn_do yaml_setting is_reserved_group_name tenant_key bare_acl_rule/;
 
 register_admin_task({
     tag => "aclmanager",
@@ -50,7 +50,7 @@ ajax '/ajax/control/admin/aclmanager/add' => require_role setting('defanged_admi
           left_acl => {}, right_acl => {},
         });
 
-      $new->left_acl->update({ rules => ['group:__ANY__'] });
+      $new->left_acl->update({ rules => [ bare_acl_rule($acl) ] });
       $new->right_acl->update({ rules => ['group:__ANY__'] })
         if $type eq 'host_host';
     });
@@ -100,6 +100,16 @@ ajax '/ajax/control/admin/aclmanager/delete' => require_role setting('defanged_a
     return '';
 };
 
+# users whose token is limited to the new name of a renamed ACL. Tokens are
+# checked against the ACLs of the default tenant only.
+sub _token_holders_of_new_name {
+    my ($acl, $old_acl) = @_;
+    return () if $acl eq $old_acl or tenant_key() ne 'netdisco';
+    my @names = schema('netdisco')->resultset('User')
+      ->search({ token_acl => $acl })->get_column('username')->all;
+    return sort @names;
+}
+
 ajax '/ajax/control/admin/aclmanager/update' => require_role setting('defanged_admin') => sub {
     my $acl = param('acl_name');
     my $old_acl = param('old-acl_name');
@@ -110,6 +120,15 @@ ajax '/ajax/control/admin/aclmanager/update' => require_role setting('defanged_a
     # as for add: also reached by turning a role into a host ACL
     send_error('Bad Request', 400)
       if $type eq 'host' and is_reserved_group_name($acl);
+
+    if (my @holders = _token_holders_of_new_name($acl, $old_acl)) {
+        status 409;
+        content_type 'text/plain';
+        return sprintf 'Not renamed: the API token of %s is still limited to an'
+          .' ACL named "%s", and would then follow this one. In User Management,'
+          .' choose another ACL or None for %s first.',
+          join(', ', @holders), $acl, (@holders > 1 ? 'them' : 'that user');
+    }
 
     acl_txn_do(sub {
       schema(vars->{'tenant'})->resultset('AccessControlListName')

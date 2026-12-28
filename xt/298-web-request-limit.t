@@ -88,6 +88,12 @@ config->{request_size_limits} = { default => 0, api => 1 };
 is answer('/login', $FORM, 900 * $MB)->[0], 200, 'request_limit__zero__is_no_limit';
 is answer('/api/v1/x', $JSON, 2 * $MB)->[0], 413, 'request_limit__changed_setting__is_used';
 
+foreach my $plain ('no', 'off', 10, [4]) {
+  config->{request_size_limits} = $plain;
+  is eval { answer('/login', $FORM, 900 * $MB)->[0] }, 200,
+    'request_limit__setting_that_is_not_a_list_of_limits__is_no_limit';
+}
+
 like read_text('bin/netdisco-web-fg'), qr/\[ \\&request_limit \],.*Middleware::ReverseProxy/s,
   'netdisco_web_fg__middleware__has_the_limit';
 

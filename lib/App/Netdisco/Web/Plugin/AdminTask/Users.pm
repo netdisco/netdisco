@@ -133,9 +133,12 @@ ajax '/ajax/control/admin/users/update' => require_role setting('defanged_admin'
         ) : (
           token_auth_only => \'false',
           token_no_expire => \"false",
-          # kept with a token that is kept, which it restricts
           (($new_password or $new_method)
-            ? (token => undef, token_from => undef, token_acl => undef) : ()),
+            ? (token => undef, token_from => undef) : ()),
+          # the ACL stays for the next token, and changes when the form sends
+          # the field
+          (defined param('token_acl')
+            ? (token_acl => (param('token_acl') || undef)) : ()),
           ($new_password
             ? (password => _make_password(param('password')))
             : ()),
