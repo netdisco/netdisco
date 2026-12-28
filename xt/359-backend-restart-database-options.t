@@ -9,15 +9,20 @@ use warnings;
 
 use Test::More 0.88;
 use File::Temp 'tempdir';
+use Test::File::ShareDir::Dist { 'App-Netdisco' => 'share/' };
 
 my $dir = tempdir(CLEANUP => 1);
+
+# The programs below use the copy of share/ made here. One of their own would stay
+# behind, as exec skips the cleanup.
+my ($share) = grep { not ref $_ and -d "$_/auto/share/dist/App-Netdisco" } @INC;
+$ENV{PERL5LIB} = join ':', $share, grep { defined and length } $ENV{PERL5LIB};
 my $options = 'sslmode=verify-full;sslrootcert=/etc/ssl/ca.pem';
 
 open my $program, '>', "$dir/start.pl" or die $!;
 print $program <<'ENDPERL';
 use strict; use warnings;
 BEGIN { require DBI; no warnings 'redefine'; *DBI::connect = sub { die "no database in this test\n" } }
-use Test::File::ShareDir::Dist { 'App-Netdisco' => 'share/' };
 use App::Netdisco;
 use Dancer ':script';
 use App::Netdisco::Backend::MemoryLimit 'limit_memory';
@@ -68,7 +73,6 @@ open my $child_program, '>', "$dir/child.pl" or die $!;
 print $child_program <<'ENDPERL';
 use strict; use warnings;
 BEGIN { require DBI; no warnings 'redefine'; *DBI::connect = sub { die "no database in this test\n" } }
-use Test::File::ShareDir::Dist { 'App-Netdisco' => 'share/' };
 use App::Netdisco;
 use Dancer ':script';
 config->{logger} = 'null';

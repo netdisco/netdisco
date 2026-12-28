@@ -61,8 +61,10 @@ SKIP: {
   is output_of(3000, '', $^X, '-e', $eat), 'all of it',
     'limit_memory__process_under_the_limit__is_left_alone';
 
-  my $lower = `ulimit -S -v 409600; $^X -Ilib -Mstrict -e 'BEGIN { \$ENV{DANCER_ENVDIR} = "/dev/null" }
-    use Test::File::ShareDir::Dist { "App-Netdisco" => "share/" }; use App::Netdisco; use Dancer ":script";
+  # uses the copy of share/ made above, as exec would leave one of its own behind
+  my ($share) = grep { not ref $_ and -d "$_/auto/share/dist/App-Netdisco" } @INC;
+  my $lower = `ulimit -S -v 409600; $^X -Ilib -I$share -Mstrict -e 'BEGIN { \$ENV{DANCER_ENVDIR} = "/dev/null" }
+    use App::Netdisco; use Dancer ":script";
     use App::Netdisco::Backend::MemoryLimit "limit_memory"; setting("workers")->{memory_limit} = 2048;
     limit_memory("/bin/sh", "-c", "ulimit -S -v")' 2>/dev/null`;
   is $lower, "409600\n", 'limit_memory__lower_limit_in_force__stays';
