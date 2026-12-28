@@ -52,6 +52,7 @@
   * Backend: keep NETDISCO_DOMAIN=discover when the backend restarts itself
   * ACL Editor: a page that was open while its ACL was renamed saves a
     change to the renamed ACL, and cannot add rules under the old name
+  * #1907 refresh the event loop clock before bulk DNS lookups
 
 2.123000 - 2026-12-27
 
