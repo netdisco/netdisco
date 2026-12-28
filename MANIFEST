@@ -925,7 +925,11 @@ xt/355-logged-client-address.t
 xt/356-password-action.t
 xt/357-false-words-in-config.t
 xt/358-login-token-acl-type.t
+xt/359-backend-restart-database-options.t
 xt/36-ajax-content-response.t
+xt/360-tenant-token-on-forward.t
+xt/361-hook-http-url-characters.t
+xt/362-bulk-dns-clock.t
 xt/37-typeahead-empty-query.t
 xt/38-swagger-ui-redirect.t
 xt/39-html-escaper.t
@@ -1009,6 +1013,7 @@ xt/data/sshcollector/nxos/nxos9300v.txt
 xt/data/sshcollector/voss/edge1.txt
 xt/data/sshcollector/voss/edge3.txt
 xt/js/admin-button-dispatch.test.js
+xt/js/admin-token-acl.test.js
 xt/js/daterange-presets.test.js
 xt/js/deferred-nodes.test.js
 xt/js/disco-queue.test.js
