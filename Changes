@@ -1,5 +1,12 @@
 2.123001 - tbd
 
+  [NOTICE]
+
+  * 2.123000 was a security release, and some of its changes need action
+    BEFORE you upgrade. If you are upgrading from 2.122001 or older, read the
+    Release Notes first:
+    https://github.com/netdisco/netdisco/wiki/Release-Notes
+
   [ENHANCEMENTS]
 
   * User Management: change or remove the ACL of an API token for a user of
