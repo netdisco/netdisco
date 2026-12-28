@@ -137,12 +137,17 @@ sub permitted_by_acl {
     return true;
 }
 
-# a row has other methods than its columns, and a rule must not call those
+# a row has other methods than its columns, and a rule must not call those.
+# a column may be one of another table that the query loaded into the row
+# (with_properties), and native is the documented name for a port's vlan.
 sub _has_property {
   my ($item, $prop) = @_;
   return false unless blessed $item and $item->can($prop);
-  return ($item->has_column($prop) ? true : false) if $item->can('has_column');
-  return true;
+  return true unless $item->can('has_column');
+  return true if $item->has_column($prop);
+  return true if $item->can('has_column_loaded') and $item->has_column_loaded($prop);
+  return true if $prop eq 'native' and $item->has_column('vlan');
+  return false;
 }
 
 =head2 check_acl( $ip | $object | \%hash | \@item_list, $acl_entry | \@acl )
@@ -379,7 +384,7 @@ sub check_acl {
           if (! $found and ($match eq q{} and not $neg) or (length $match and $neg)) {
 
               ITEM: foreach my $item (@$things) {
-                  if (blessed $item and ! $item->can($prop)) {
+                  if (blessed $item and ! _has_property($item, $prop)) {
                       return true if not $all;
                       $found = true;
                       last ITEM;

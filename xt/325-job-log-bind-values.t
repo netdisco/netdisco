@@ -70,6 +70,29 @@ subtest 'strip_bind_values__value_holds_a_marker__shows_no_statement' => sub {
   }
 };
 
+subtest 'strip_bind_values__failed_insert_of_many_rows__keeps_the_first_line_only' => sub {
+  my $error = q{DBIx::Class::Storage::DBI::_dbh_execute_for_fetch(): execute_for_fetch() aborted with}
+    . q{ 'ERROR:  duplicate key value violates unique constraint "device_browser_pkey"};
+  my $row = qq{{\n  ip => "192.0.2.1",\n  value => "example-ro",\n} at lib/App/Netdisco/Example.pm line 12\n};
+  is strip_bind_values("$error' at populate slice:\n$row"), "$error' [row not shown]";
+  is strip_bind_values("$error\nDETAIL:  Key (ip, oid)=(192.0.2.1, example-ro) already exists.' at populate slice:\n$row"),
+    "$error [row not shown]";
+};
+
+subtest 'strip_bind_values__row_dump_for_one_column__is_not_shown' => sub {
+  my $error = q{DBIx::Class::Storage::DBI::insert_bulk(): Inconsistent literal SQL value};
+  is strip_bind_values("$error for column 'name' in populate slice:\n{\n  name => \"example-ro\",\n}\n"),
+    "$error for column 'name' [row not shown]";
+};
+
+subtest 'strip_bind_values__statement_value_holds_the_row_marker__shows_no_values' => sub {
+  my $statement = q{DBD::Pg::st execute failed: ERROR:  some error [for Statement "UPDATE device SET snmp_comm = ?, name = ? WHERE ip = ?"};
+  my $text = qq{$statement with ParamValues: 1='example-ro', 2='sw1 at populate slice: x', 3='192.0.2.1'] at Example.pm line 3};
+  my $shown = strip_bind_values($text);
+  unlike $shown, qr/example-ro|ParamValues/, 'no value is shown';
+  like $shown, qr/\Q$statement\E/, 'the statement stays';
+};
+
 subtest 'strip_bind_values__marker_repeated_many_times__takes_time_in_proportion' => sub {
   my $text = ('Failing row contains (' x 200_000) . '] x' . (' with ParamValues: ' x 200_000);
   my $before = (times)[0];

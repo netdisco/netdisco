@@ -3,7 +3,7 @@ package App::Netdisco::JobQueue::PostgreSQL;
 use Dancer qw/:moose :syntax :script/;
 use Dancer::Plugin::DBIC 'schema';
 
-use App::Netdisco::Util::Device 'get_denied_actions';
+use App::Netdisco::Util::Device qw/get_denied_actions get_device/;
 use App::Netdisco::Backend::Job;
 use App::Netdisco::DB::ExplicitLocking ':modes';
 
@@ -380,10 +380,17 @@ sub jq_insert {
           my $spec = $jobs->[0];
           my $row = undef;
 
+          # the device that the routes made their role and field checks on,
+          # which is not the address as sent when another device lists it
+          my $device = get_device("$spec->{device}");
+          die 'failed to find row for custom field update'
+            unless $device and $device->in_storage;
+          my $device_ip = $device->ip;
+
           if ($spec->{port}) {
               $row = schema(vars->{'tenant'})->resultset('DevicePort')
                                              # always plain text
-                                             ->find({ port => "$spec->{port}", ip => "$spec->{device}" });
+                                             ->find({ port => "$spec->{port}", ip => "$device_ip" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}
@@ -392,7 +399,7 @@ sub jq_insert {
           }
           else {
               $row = schema(vars->{'tenant'})->resultset('Device')
-                                             ->find({ ip => "$spec->{device}" });
+                                             ->find({ ip => "$device_ip" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}

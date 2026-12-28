@@ -268,7 +268,10 @@ sub action_changes_acl {
                 : $action =~ m/^(location|contact)$/ ? $1 : undef);
   return false if not defined $property;
 
-  my @rules = values %{ config() };
+  # a job's device_auth holds only the entries that suit its device
+  my @rules = (values %{ config() },
+    @{ $App::Netdisco::Worker::Runner::UNREDUCED_DEVICE_AUTH || [] });
+  my $column = ($action =~ m/^cf_/ ? 'custom_fields' : undef);
 
   while (scalar @rules) {
       my $rule = shift @rules;
@@ -276,6 +279,7 @@ sub action_changes_acl {
       elsif (ref {} eq ref $rule) { push @rules, %$rule }
       elsif (defined $rule and not ref $rule) {
           return true if $rule =~ m/^!?\Q$property\E:/;
+          return true if $column and $rule =~ m/^!?\Q$column\E:/;
       }
   }
   return false;

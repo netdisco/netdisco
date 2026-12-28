@@ -12,6 +12,10 @@
     starts by matching no address
   * netdisco-do password: also ends the user's API token, and refuses a
     Permanent Token user and -p admin for a user who is not an administrator
+  * http hook: refuse a url that holds a space or control character after its
+    template is filled in (write a field as [% name | uri %])
+  * Custom fields: a change sent for an address that another device lists is
+    written to that device
   * checksitelocal: report a users.tt copy that cannot change a held token ACL
 
   [BUG FIXES]
@@ -22,11 +26,18 @@
   * API: on a /t/<tenant>/ path a token's ACL is always read from the default
     tenant
   * Login: refuse a user name that is not text
+  * Access rules: a rule on a port's native VLAN, or on a column that a
+    report adds to a port, matches again
   * User Management: offer RADIUS only when a RADIUS server is set
   * RADIUS: skip the RADIUS check when no server is set
   * device_auth: read no, off and false as false for read and write, with a
     warning
   * vlanctl: read no, off and false as false
+  * Job log: a failed bulk insert no longer shows the row
+  * Port control: only an admin changes a field that an access rule in a
+    device_auth stanza, or a custom_fields rule, reads
+  * Device search: show an authentication tag only when it is a current
+    device_auth tag
   * User log: no logout entry for a session that is no longer current
   * Settings: a login_failure_limits or request_size_limits that is not a
     dictionary sets no limit, and neither does a limit in it that is not a
