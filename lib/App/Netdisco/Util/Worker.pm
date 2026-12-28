@@ -56,6 +56,13 @@ sub strip_bind_values {
   my $text = shift;
   return $text if !defined $text or ref $text;
 
+  # a failed insert of many rows ends in a dump of one of them
+  if ($text =~ m/ (?:at|in) populate slice:/) {
+      my ($error) = split m/\n/, substr($text, 0, $-[0]), 2;
+      $error =~ s/\s+\z//;
+      return strip_bind_values($error) . ' [row not shown]';
+  }
+
   my ($statement, $values) = ('[for Statement "', ' with ParamValues: ');
   my $from = index($text, $statement);
   return $text if $from < 0;

@@ -154,6 +154,9 @@ subtest 'web__named_host_acls__appear_in_the_group_typeahead' => sub {
   sub hri { return $_[0] }
   sub all { return ({ username => 'someone', fullname => 'Some One' }) }
   sub host_acl_names { return () }
+  # no user's token is limited to the name an ACL is renamed to
+  sub get_column { return bless {}, 'FakeRS::NoNames' }
+  sub FakeRS::NoNames::all { return () }
   sub AUTOLOAD { our $AUTOLOAD; return if $AUTOLOAD =~ /DESTROY$/; return $_[0] }
 }
 

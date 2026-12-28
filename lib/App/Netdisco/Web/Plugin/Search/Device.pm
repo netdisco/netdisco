@@ -134,6 +134,23 @@ register_search_tab({
     ],
 });
 
+# the tags that device_auth has now
+sub _current_auth_tags {
+    return map {( $_->{tag} => 1 )}
+           grep { ref {} eq ref $_ and defined $_->{tag} and length $_->{tag} }
+           @{ setting('device_auth') || [] };
+}
+
+# only a tag that device_auth has now is shown
+sub _keep_current_auth_tags {
+    my %current = _current_auth_tags();
+    foreach my $row (@_) {
+        next unless defined $row->{device_auth_tag};
+        $row->{device_auth_tag} = undef unless $current{ $row->{device_auth_tag} };
+    }
+    return;
+}
+
 # device with various properties or a default match-all
 get '/ajax/content/search/device' => require_login sub {
     my $has_opt = List::MoreUtils::any { param($_) }
@@ -196,6 +213,7 @@ get '/ajax/content/search/device' => require_login sub {
     # deduplicate the results as no longer distinct after with_module_serials
     my %seen = ();
     @results = grep { ! $seen{$_->{ip}}++ } @results;
+    _keep_current_auth_tags(@results) if $select->{want_tag};
 
     # flatten device serial, device chassis_id, and module serial(s), and deduplicate
     map {$_->{module_serials} = [ List::MoreUtils::uniq

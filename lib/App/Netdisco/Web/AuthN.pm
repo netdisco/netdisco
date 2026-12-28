@@ -249,7 +249,8 @@ sub log_login_event {
 # the second.
 sub login_is_limited {
     my $username = _loggable(shift, 50);
-    my $limits = setting('login_failure_limits') || {};
+    my $limits = setting('login_failure_limits');
+    $limits = {} unless ref {} eq ref $limits;
     my $minutes = $limits->{minutes};
     return 0 unless defined $username and length $username
                     and $minutes and $minutes =~ m/^[0-9]+$/;
@@ -267,8 +268,9 @@ sub login_is_limited {
           'me.event'    => { -like => 'Login Failure (%' },
           'me.creation' => { '>' => \[ q{LOCALTIMESTAMP - (? * interval '1 minute')}, $minutes ] },
         });
-        my $per_address = $limits->{per_address} || 0;
-        my $per_account = $limits->{per_account} || 0;
+        # a count only, as minutes above
+        my ($per_address, $per_account) = map { (defined and m/^[0-9]+$/) ? $_ : 0 }
+                                          @{$limits}{qw/per_address per_account/};
 
         my $limit_here  = ($is_certain ? $per_address : $per_account);
 
@@ -329,6 +331,9 @@ hook 'before' => sub {
     }
     # API calls must conform strictly to path and header requirements
     elsif ($is_api and request->header('Authorization')) {
+        # a token is checked before the tenant route forwards
+        return _api_unauthorized('not authorized') if vars->{'tenant'};
+
         # from the internals of Dancer::Plugin::Auth::Extensible
         my $provider = Dancer::Plugin::Auth::Extensible::auth_provider('users');
 
@@ -482,16 +487,19 @@ get '/logout' => sub {
     my $api = ((request->accept and request->accept =~ m/(?:json|javascript)/) ? true : false);
 
     # the before hook skips this path, so a token alone has made no session
-    my $token_user = (_session_is_current() ? undef : _token_user());
+    my $session_is_current = _session_is_current();
+    my $token_user = ($session_is_current ? undef : _token_user());
 
     # clear out API token
     my $user = $token_user || schema('netdisco')->resultset('User')
       ->find({ username => session('logged_in_user')});
     $user->update({token => undef, token_from => undef})->discard_changes()
-      if $user and $user->in_storage and ($token_user or _session_is_current());
+      if $user and $user->in_storage and ($token_user or $session_is_current);
 
     # invalidate session cookie
-    my $username = ($token_user ? $token_user->username : session('logged_in_user'));
+    # (a cookie kept from before a password change names nobody to log out)
+    my $username = ($token_user ? $token_user->username
+      : $session_is_current ? session('logged_in_user') : undef);
     session->destroy;
 
     log_login_event($username, (sprintf 'Logout (%s)', ($api ? 'API' : 'WebUI')))

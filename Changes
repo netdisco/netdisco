@@ -1,3 +1,59 @@
+2.123001 - tbd
+
+  [NOTICE]
+
+  * 2.123000 was a security release, and some of its changes need action
+    BEFORE you upgrade. If you are upgrading from 2.122001 or older, read the
+    Release Notes first:
+    https://github.com/netdisco/netdisco/wiki/Release-Notes
+
+  [ENHANCEMENTS]
+
+  * User Management: change or remove the ACL of an API token for a user of
+    any login method
+  * User Management: a new password or login method ends the user's API
+    token, and keeps the ACL for the next one
+  * ACL Manager: refuse a rename onto a name that an API token is still
+    limited to, and say which users to change first
+  * ACL Manager: a new or emptied ACL whose name an API token is limited to
+    starts by matching no address
+  * netdisco-do password: also ends the user's API token, and refuses a
+    Permanent Token user and -p admin for a user who is not an administrator
+  * http hook: refuse a url that holds a space or control character after its
+    template is filled in (write a field as [% name | uri %])
+  * Custom fields: a change sent for an address that another device lists is
+    written to that device
+  * checksitelocal: report a users.tt copy that cannot change a held token ACL
+
+  [BUG FIXES]
+
+  * Backend: keep database connection options from database.host when the
+    backend restarts itself for workers.memory_limit, and in a netdisco-do
+    that an exec hook starts
+  * API: on a /t/<tenant>/ path a token's ACL is always read from the default
+    tenant
+  * Login: refuse a user name that is not text
+  * Access rules: a rule on a port's native VLAN, or on a column that a
+    report adds to a port, matches again
+  * User Management: offer RADIUS only when a RADIUS server is set
+  * RADIUS: skip the RADIUS check when no server is set
+  * device_auth: read no, off and false as false for read and write, with a
+    warning
+  * vlanctl: read no, off and false as false
+  * Job log: a failed bulk insert no longer shows the row
+  * Port control: only an admin changes a field that an access rule in a
+    device_auth stanza, or a custom_fields rule, reads
+  * Device search: show an authentication tag only when it is a current
+    device_auth tag
+  * User log: no logout entry for a session that is no longer current
+  * Settings: a login_failure_limits or request_size_limits that is not a
+    dictionary sets no limit, and neither does a limit in it that is not a
+    number
+  * Backend: keep NETDISCO_DOMAIN=discover when the backend restarts itself
+  * ACL Editor: a page that was open while its ACL was renamed saves a
+    change to the renamed ACL, and cannot add rules under the old name
+  * #1907 refresh the event loop clock before bulk DNS lookups
+
 2.123000 - 2026-12-27
 
   [NOTICE]

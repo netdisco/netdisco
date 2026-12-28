@@ -350,6 +350,19 @@ my @RULES = (
              . 'ACL from their API token. Re-copy the select from this '
              . 'release.',
   },
+  {
+    name    => 'users-token-acl-held',
+    release => '2.123001',
+    # the shipped ajax/admintask/users.tt disabled its token_acl select for
+    # every user but a Permanent Token one
+    pattern => qr/\[%-?\s*IF\s+NOT\s+row\.token_auth_only\s*-?%\]\s*disabled/,
+    advice  => 'the token_acl select in ajax/admintask/users.tt is now '
+             . 'enabled, and marked data-nd-held, for every user whose API '
+             . 'token is limited to an ACL. Without that, the ACL of a user '
+             . 'who is not a Permanent Token user cannot be changed in User '
+             . 'Management, and changing a login method can lose it. Re-copy '
+             . 'the select from this release.',
+  },
 );
 
 # Rules that fault what a file does NOT contain, so a finding has no line.

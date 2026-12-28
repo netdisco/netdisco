@@ -1,5 +1,5 @@
 [%- SET has_ldap   = (settings.ldap.servers AND settings.ldap.servers.size > 0) -%]
-[%- SET has_radius = (settings.radius AND settings.radius.size > 0) -%]
+[%- SET has_radius = (settings.radius AND settings.radius.server AND settings.radius.server.size > 0) -%]
 [%- SET has_tacacs = (settings.tacacs AND settings.tacacs.size > 0) -%]
 [%- SET demo_site  = (settings.defanged_admin != 'admin') -%]
 
@@ -168,7 +168,7 @@
       <td class="nd_center-cell">
         [% IF host_group_acls.size > 0 OR row.token_acl %]
         <div class="form-group">
-          <select class="form-select nd_allowed_ips_field" data-form="update" name="token_acl" [% IF NOT row.token_auth_only %]disabled[% END %]>
+          <select class="form-select nd_allowed_ips_field" data-form="update" name="token_acl" [% IF row.token_acl %]data-nd-held[% ELSIF NOT row.token_auth_only %]disabled[% END %]>
             <option[% ' selected' IF NOT row.token_acl %] value="">None</option>
             [% SET held_acl_listed = 0 %]
             [% FOREACH acl IN host_group_acls %]

@@ -75,7 +75,8 @@ sub _has_too_many_fields {
 }
 
 sub _limit_for {
-  my $limit = (setting('request_size_limits') || {})->{ (shift) };
+  my $limits = setting('request_size_limits');
+  my $limit = (ref {} eq ref $limits ? $limits->{ (shift) } : undef);
   return (defined $limit and $limit =~ m/^[0-9]+$/) ? $limit : 0;
 }
 

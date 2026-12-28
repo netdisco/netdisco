@@ -44,6 +44,8 @@ sub resultset { return $_[0] }
 sub search    { return $_[0] }
 sub update    { return 1 }
 sub count     { return 0 }
+sub get_column { return $_[0] }
+sub all       { return () }
 sub txn_do    { return $_[1]->() }
 
 package main;
@@ -59,6 +61,8 @@ no warnings 'redefine';
 *App::Netdisco::Web::Plugin::AdminTask::ACLManager::acl_txn_do = sub { ++$calls; return };
 *App::Netdisco::Web::Plugin::AdminTask::ACLEditor::acl_txn_do  = sub { ++$calls; return };
 *App::Netdisco::Web::Plugin::AdminTask::ACLManager::schema     = sub { return FakeSchema->new };
+# bare_acl_rule asks whether a token is limited to the ACL
+*App::Netdisco::Util::ManagedConfig::schema                    = sub { return FakeSchema->new };
 
 set trust_x_remote_user => 1;
 # X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer

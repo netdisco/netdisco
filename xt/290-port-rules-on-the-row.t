@@ -66,6 +66,23 @@ my %rules_in = (
   hooks          => [{ type => 'exec', event => 'discover',
                        filter => { only => ['location:dc1', 'cf:owner:noc'] } }],
 );
+# a rule may also read the column that holds every custom field
+{
+  my $before = setting('skip_neighbors');
+  setting(skip_neighbors => ['custom_fields:.*"owner": ?"noc".*']);
+  ok action_changes_acl('cf_owner'), 'actionChangesAcl__cf_with_a_rule_on_the_custom_fields_column__is_true';
+  ok !action_changes_acl('location'), 'actionChangesAcl__location_with_a_rule_on_the_custom_fields_column__is_false';
+  setting(skip_neighbors => $before);
+}
+
+# while a job runs, device_auth holds only the entries that suit its device
+{
+  local $App::Netdisco::Worker::Runner::UNREDUCED_DEVICE_AUTH
+    = [{ tag => 'dc1', community => 'x', only => ['location:dc1'] }];
+  ok action_changes_acl('location'), 'actionChangesAcl__rule_in_a_device_auth_entry_left_out_for_the_job__is_true';
+  ok !action_changes_acl('contact'), 'actionChangesAcl__no_rule_in_device_auth_left_out_for_the_job__is_false';
+}
+
 foreach my $name (sort keys %rules_in) {
   my $before = setting($name);
   ok !action_changes_acl($_), "actionChangesAcl__${_}_with_no_rule_in_${name}__is_false"

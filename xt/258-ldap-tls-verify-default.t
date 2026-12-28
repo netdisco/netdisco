@@ -69,4 +69,17 @@ foreach my $case (
   is $shown, $expected, "usersPage__${name}__". ($expected ? 'offers_ldap' : 'does_not_offer_ldap');
 }
 
+# and RADIUS when it has a server: the shipped radius setting is not empty
+my ($has_radius) = $page =~ m/^(\[%-? SET has_radius .*)$/m;
+foreach my $case (
+  [{}, 0, 'empty_radius'],
+  [{ require_message_authenticator => 1 }, 0, 'shipped_radius'],
+  [{ require_message_authenticator => 1, server => 'radius.example.com' }, 1, 'a_server'],
+  [{ server => ['a.example.com', 'b.example.com'] }, 1, 'two_servers'],
+) {
+  my ($radius, $expected, $name) = @$case;
+  Template->new->process(\"$has_radius\[% has_radius ? 1 : 0 %]", { settings => { radius => $radius } }, \my $shown);
+  is $shown, $expected, "usersPage__${name}__". ($expected ? 'offers_radius' : 'does_not_offer_radius');
+}
+
 done_testing;

@@ -54,6 +54,17 @@ parse_params_to_config($ENV{NETDISCO_WITH_CONFIGURATION});
     for read_false_words_as_false(config, $shipped);
 }
 
+# the values exported below are cut down for psql (a host loses its options),
+# and NETDISCO_DOMAIN is removed once read, so a program that starts itself
+# again must not read this environment back
+my @DATABASE_ENV = qw/
+  NETDISCO_DB_NAME NETDISCO_DBNAME PGDATABASE NETDISCO_DB_HOST PGHOST
+  NETDISCO_DB_PORT PGPORT NETDISCO_DB_USER PGUSER NETDISCO_DB_PASS PGPASSWORD
+  PGCLIENTENCODING NETDISCO_DOMAIN NETDISCO_DB_HOST_WITH_OPTIONS
+/;
+my %database_env_at_start = map {( $_ => $ENV{$_} )} @DATABASE_ENV;
+sub database_env_at_start { return %database_env_at_start }
+
 # set up database schema config from simple config vars
 if (ref {} eq ref setting('database')) {
     # override from env for docker
@@ -61,10 +72,20 @@ if (ref {} eq ref setting('database')) {
     setting('database')->{name} =
       ($ENV{NETDISCO_DB_NAME} || $ENV{NETDISCO_DBNAME} || $ENV{PGDATABASE} || setting('database')->{name});
 
+    # a Netdisco program that started this one exported the host without its
+    # options, and with them in NETDISCO_DB_HOST_WITH_OPTIONS (see below)
+    my $env_host   = ($ENV{NETDISCO_DB_HOST} || $ENV{PGHOST});
+    my $whole_host = $ENV{NETDISCO_DB_HOST_WITH_OPTIONS};
+    undef $whole_host unless $whole_host and $env_host
+      and $whole_host =~ m/^\Q$env_host\E;/;
     setting('database')->{host} =
-      ($ENV{NETDISCO_DB_HOST} || $ENV{PGHOST} || setting('database')->{host});
+      ($whole_host || $env_host || setting('database')->{host});
 
     my $portnum = ($ENV{NETDISCO_DB_PORT} || $ENV{PGPORT});
+    # a port in the environment replaces one that the host names, also in what
+    # is exported below
+    setting('database')->{host} =~ s/;\s*port\s*=[^;]*//g
+      if (setting('database')->{host} and $portnum);
     setting('database')->{host} .= (';port='. $portnum)
       if (setting('database')->{host} and $portnum);
     # at one time we required the user to add port=
@@ -147,6 +168,9 @@ if (ref {} eq ref setting('database')) {
         $ENV{PGHOST} = $1;
         $ENV{NETDISCO_DB_HOST} = $ENV{PGHOST};
     }
+    # psql takes no options in the host, a Netdisco program started from here does
+    delete $ENV{NETDISCO_DB_HOST_WITH_OPTIONS};
+    $ENV{NETDISCO_DB_HOST_WITH_OPTIONS} = $1 if $default->{dsn} =~ m/host=([^;]+;.+)$/;
     if ($default->{dsn} =~ m/port=(\d+)/) {
         $ENV{PGPORT} = $1;
         $ENV{NETDISCO_DB_PORT} = $ENV{PGPORT};
@@ -390,8 +414,10 @@ delete config->{'deviceport_vlan_membership_threshold'};
 
 # portctl_native_vlan used to be called vlanctl. The new name is on as shipped,
 # so the old one can only switch it off, and never on against the new one
+# (it is not in config.yml, so its false words are read here)
 config->{'portctl_native_vlan'} = false
-  if defined config->{'vlanctl'} and not config->{'vlanctl'};
+  if defined config->{'vlanctl'}
+    and (not config->{'vlanctl'} or config->{'vlanctl'} =~ m/^(?:no|off|false)$/i);
 delete config->{'vlanctl'};
 
 config->{'schedule'} = config->{'housekeeping'}

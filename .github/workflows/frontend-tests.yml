@@ -430,6 +430,9 @@ jobs:
       - name: The job queue's delete-all link posts
         run: node --test xt/js/admin-button-dispatch.test.js
 
+      - name: A held token ACL stays posted, and a refused save says why
+        run: node --test xt/js/admin-token-acl.test.js
+
   swagger-spec-url:
     name: the Swagger UI page's spec URL guard
     runs-on: ubuntu-latest

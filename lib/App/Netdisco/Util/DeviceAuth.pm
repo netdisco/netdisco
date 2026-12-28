@@ -68,6 +68,15 @@ sub fixup_device_auth {
     # defaults
     $stanza->{tag} ||= $tag;
     $stanza->{read} = 1 if !exists $stanza->{read};
+    # YAML reads no and off as text, which would count as true
+    foreach my $mode (qw/read write/) {
+      next unless defined $stanza->{$mode} and not ref $stanza->{$mode}
+        and $stanza->{$mode} =~ m/^(?:no|off|false)$/i;
+      warning sprintf 'config: device_auth "%s" has %s set to a word that YAML'
+        .' reads as text; it is taken as false. Write true or false, without'
+        .' quotes.', $stanza->{tag}, $mode;
+      $stanza->{$mode} = 0;
+    }
     $stanza->{no}   ||= [];
     $stanza->{only} ||= ['group:__ANY__'];
 

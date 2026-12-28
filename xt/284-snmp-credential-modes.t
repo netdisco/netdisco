@@ -42,4 +42,22 @@ is_deeply [ map { [@$_{qw/tag community/}] } fixup_device_auth() ],
   [ ['community_1', 'first'], ['t', 'x'], ['community_2', 'second'] ],
   'fixupDeviceAuth__entries_with_only_a_community__get_a_neutral_tag';
 
+# YAML reads no and off as text, which would count as true
+foreach my $word (qw/no off No OFF false/) {
+  setting('device_auth' => [ { tag => 'ro', community => 'r', write => $word }, { tag => 'rw', community => 'w', read => $word, write => 1 } ]);
+  setting('device_auth' => [ fixup_device_auth() ]);
+  is_deeply offered('write'), ['w'], "getCommunities__write_${word}__is_not_offered_for_writing";
+  is_deeply offered('read'),  ['r'], "getCommunities__read_${word}__is_not_offered_for_reading";
+}
+
+{
+  no warnings qw/once redefine/;
+  my @warned;
+  local *App::Netdisco::Util::DeviceAuth::warning = sub { push @warned, $_[0] };
+  setting('device_auth' => [ { tag => 'ro', community => 'r', write => 'no' }, { tag => 'rw', community => 'w', read => 1, write => 0 } ]);
+  setting('device_auth' => [ fixup_device_auth() ]);
+  is scalar @warned, 1, 'fixupDeviceAuth__mode_is_a_false_word__warns_once';
+  like $warned[0], qr/device_auth.*"ro".*write.*true or false/, 'fixupDeviceAuth__mode_is_a_false_word__names_the_entry_and_mode';
+}
+
 done_testing;
