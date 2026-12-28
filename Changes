@@ -3,6 +3,7 @@
   [BUG FIXES]
 
   * #1911 remove the temporary copies of share/ that two tests left behind
+  * #1912 comment out the sample worklet that looks up an outside host
 
 2.123001 - 2026-12-27
 
