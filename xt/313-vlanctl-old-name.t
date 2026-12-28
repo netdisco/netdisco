@@ -31,6 +31,13 @@ my @cases = (
   ['new_on_old_off',   0, portctl_native_vlan => $yes, vlanctl => $no],
   ['old_on',           1, vlanctl => $yes],
   ['old_empty',        1, vlanctl => undef],
+  # YAML reads these words as text
+  ['old_word_no',      0, vlanctl => 'no'],
+  ['old_word_off',     0, vlanctl => 'off'],
+  ['old_word_False',   0, vlanctl => 'False'],
+  ['new_on_old_word_no', 0, portctl_native_vlan => $yes, vlanctl => 'no'],
+  ['old_word_yes',     1, vlanctl => 'yes'],
+  ['old_word_on',      1, vlanctl => 'on'],
 );
 foreach my $case (@cases) {
   my ($name, $expected, @settings) = @$case;

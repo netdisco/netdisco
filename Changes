@@ -16,15 +16,22 @@
 
   [BUG FIXES]
 
+  * Backend: keep database connection options from database.host when the
+    backend restarts itself for workers.memory_limit, and in a netdisco-do
+    that an exec hook starts
   * API: on a /t/<tenant>/ path a token's ACL is always read from the default
     tenant
   * Login: refuse a user name that is not text
   * User Management: offer RADIUS only when a RADIUS server is set
   * RADIUS: skip the RADIUS check when no server is set
+  * device_auth: read no, off and false as false for read and write, with a
+    warning
+  * vlanctl: read no, off and false as false
   * User log: no logout entry for a session that is no longer current
   * Settings: a login_failure_limits or request_size_limits that is not a
     dictionary sets no limit, and neither does a limit in it that is not a
     number
+  * Backend: keep NETDISCO_DOMAIN=discover when the backend restarts itself
   * ACL Editor: a page that was open while its ACL was renamed saves a
     change to the renamed ACL, and cannot add rules under the old name
 

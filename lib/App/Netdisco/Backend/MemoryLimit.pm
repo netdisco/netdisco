@@ -1,6 +1,7 @@
 package App::Netdisco::Backend::MemoryLimit;
 
 use Dancer qw/:syntax :script/;
+use App::Netdisco::Configuration ();
 
 use base 'Exporter';
 our @EXPORT_OK = qw/memory_limit_kib limit_memory/;
@@ -61,6 +62,12 @@ sub limit_memory {
   }
 
   my $kib = memory_limit_kib() or return;
+
+  # the second start reads its database settings as this one did
+  my %at_start = App::Netdisco::Configuration::database_env_at_start();
+  local %ENV = %ENV;
+  defined $at_start{$_} ? ($ENV{$_} = $at_start{$_}) : delete $ENV{$_}
+    for keys %at_start;
 
   { no warnings 'exec'; exec '/bin/sh', '-c', $SHELL, 'sh', $kib, @command; }
   warning "cannot limit the memory of backend processes: $!";
