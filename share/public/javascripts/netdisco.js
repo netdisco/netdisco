@@ -222,12 +222,11 @@ function nd_apply_field_highlight(field, clear_btn, with_val) {
 function retitleTooltip(element, title) {
   if (!element) return;
   element.setAttribute('data-bs-title', title);
-  var instance = bootstrap.Tooltip.getInstance(element);
-  if (instance) { instance.dispose(); }
+  disposeTooltips(element);
 }
 
-// Dismiss the tooltips of an element that is about to go away, and of any
-// tooltip-carrying element inside it. Bootstrap dismisses a tip when the
+// Dismiss the tooltips of an element that is about to go away or be retitled,
+// and of any tooltip-carrying element inside it. Bootstrap dismisses a tip when the
 // pointer leaves its trigger, but macOS Chrome fires no boundary event when the
 // trigger is hidden or replaced under a pointer that has not moved, so nothing
 // dismisses the tip and popper then anchors it to a zero sized rectangle at the
@@ -244,7 +243,12 @@ function disposeTooltips(target) {
     if (root.matches('[rel=tooltip]')) carriers.push(root);
     carriers.forEach(function (el) {
       var instance = bootstrap.Tooltip.getInstance(el);
-      if (instance) { instance.dispose(); }
+      if (!instance) return;
+      instance.dispose();
+      // dispose() empties the instance but leaves the callback bootstrap queued
+      // for the end of a fade, which then throws reading _activeTrigger. Any
+      // active trigger makes it return first.
+      instance._activeTrigger = { disposed: true };
     });
   });
 }
