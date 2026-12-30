@@ -24,8 +24,21 @@ register_worker({ phase => 'early', driver => 'snmp' }, sub {
 register_worker({ phase => 'main', driver => 'snmp' }, sub {
   my ($job, $workerconf) = @_;
   return unless defined vars->{'iid'};
-  _action($job, 'pvid');
-  return _action($job, 'vlan');
+
+  # SNMP::Info cannot tell an access port from a trunk (#172, #1218), so both
+  # are set. On Cisco the pvid is the trunk native VLAN and is taken on access
+  # ports too; most other classes refuse set_i_pvid and make the whole change
+  # in set_i_vlan. So only the vlan result is the job's result, but a pvid
+  # that did change is left changed, and the operator needs to know that.
+  my $pvid = _action($job, 'pvid');
+  debug sprintf 'vlan: pvid set on %s: %s', $job->device, $pvid->log;
+
+  my $vlan = _action($job, 'vlan');
+  if ($pvid->is_ok and $vlan->status eq 'error') {
+      $vlan->log( sprintf '%s (the pvid on %s was set to [%s] first, and stays set)',
+        $vlan->log, $job->device, $job->extra );
+  }
+  return $vlan;
 });
 
 sub _action {
@@ -42,8 +55,8 @@ sub _action {
   my $rv = $snmp->$setter($data, vars->{'iid'});
 
   if (!defined $rv) {
-      return Status->error(sprintf 'Failed to set [%s] %s to [%s] on $device: %s',
-                    $pn, $slot, $data, ($snmp->error || ''));
+      return Status->error(sprintf 'Failed to set [%s] %s to [%s] on %s: %s',
+                    $pn, $slot, $data, $device, ($snmp->error || ''));
   }
 
   # confirm the set happened
