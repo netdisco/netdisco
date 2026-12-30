@@ -3,7 +3,10 @@
 
 [% FOREACH row IN results %]
   [% mylist = [] %]
-  [% myport = "$row.ip [ $row.port ] (" _ (row.device.dns || row.device.name) _ ")" IF (row.device.dns || row.device.name) %]
+  [% myport = "$row.ip [ $row.port ]" %]
+  [% IF row.device.dns || row.device.name %]
+    [% myport = "$myport (" _ (row.device.dns || row.device.name) _ ")" %]
+  [% END %]
   [% FOREACH col IN [ row.name myport row.descr row.vlan_agg ] %]
     [% mylist.push(col) %]
   [% END %]
