@@ -4,6 +4,8 @@
 
   * #1911 remove the temporary copies of share/ that two tests left behind
   * #1912 comment out the sample worklet that looks up an outside host
+  * #1880 use Netdisco's own timeouts for bulk DNS lookups, not those in
+    resolv.conf (change them with the new timeouts in the dns setting)
 
 2.123001 - 2026-12-27
 

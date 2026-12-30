@@ -7,6 +7,7 @@ use Dancer ':script';
 use AnyEvent::Loop;
 use AnyEvent;
 use AnyEvent::DNS;
+use App::Netdisco::Util::Configuration 'dns_timeouts';
 use App::Netdisco::Util::Permission 'acl_matches';
 
 use base 'Exporter';
@@ -37,7 +38,9 @@ address in the C<ip>, C<alias>, or C<device> key of each hash into its
 hostname which will be inserted in the C<dns> key of the hash.
 
 Optionally provide a set of timeout values in seconds which is also the
-number of resolver attempts. The default is C<< [2,5,5] >>.
+number of resolver attempts. The default is C<timeouts> in the C<dns>
+setting, or C<< [2,5,5] >>. The C<timeout> and C<attempts> options in
+F</etc/resolv.conf> are not used.
 
 Returns the supplied reference to an array of hashes with dns values for
 addresses which resolved.
@@ -47,12 +50,14 @@ addresses which resolved.
 sub hostnames_resolve_async {
   my ($ips, $timeouts) = @_;
   return [] unless $ips and ref [] eq ref $ips;
-  $timeouts ||= [2,5,5];
+  $timeouts ||= dns_timeouts(setting('dns')->{'timeouts'}) || [2,5,5];
 
   my $skip = setting('dns')->{'no'};
   my $ETCHOSTS = setting('dns')->{'ETCHOSTS'};
-  AnyEvent::DNS::resolver->timeout(@$timeouts);
-  AnyEvent::DNS::resolver->os_config();
+
+  # The resolver loads resolv.conf itself, possibly from the event loop. Its
+  # timeout and attempts options would replace ours if we set them any earlier.
+  AnyEvent::DNS::resolver->wait_for_slot(sub { (shift)->timeout(@$timeouts) });
 
   # Set up the condvar
   my $done = AE::cv;

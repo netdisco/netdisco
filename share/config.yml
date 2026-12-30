@@ -858,6 +858,7 @@ jobs_qdepth: 50
 
 dns:
   max_outstanding: 50
+  timeouts: [2, 5, 5]
   hosts_file: '/etc/hosts'
   no: ['group:__LOCAL_ADDRESSES__', 'group:__LOOPBACK_ADDRESSES__']
 
