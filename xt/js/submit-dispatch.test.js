@@ -18,7 +18,11 @@
 // .submit() calls left in netdisco.js are deliberate: the navbar search boxes
 // really do navigate, and one call binds a handler rather than firing one.
 //
-// A SOURCE ASSERTION. Whether a submit reaches the pane is a browser question
+// The tab a page opens on is taken from the address bar, so its form is looked
+// up by id and handed to htmx.trigger as an element, never as a selector.
+//
+// A SOURCE ASSERTION, except for the opening tab, whose lookup is run against a
+// stand-in document. Whether a submit reaches the pane is a browser question
 // and is checked by the Playwright harness; these checks only stop the
 // mechanism being reintroduced by an edit that looks harmless.
 
@@ -63,4 +67,57 @@ test('netdiscoJs__with_the_helper_gone__still_reloads_a_pane_through_htmx_trigge
     assert.match(source, /htmx\.trigger\([^)]*,\s*['"]submit['"]\)/,
       file + ' reloads a pane by some other means than htmx.trigger');
   }
+});
+
+const netdiscoSource = fs.readFileSync(path.join(JS_DIR, 'netdisco.js'), 'utf8');
+
+function extract(name) {
+  const from = netdiscoSource.indexOf('function ' + name);
+  assert.notEqual(from, -1, 'netdisco.js still defines ' + name);
+  let depth = 0;
+  for (let j = netdiscoSource.indexOf('{', from); j < netdiscoSource.length; j += 1) {
+    if (netdiscoSource[j] === '{') depth += 1;
+    if (netdiscoSource[j] === '}') {
+      depth -= 1;
+      if (depth === 0) return netdiscoSource.slice(from, j + 1);
+    }
+  }
+  throw new Error('unbalanced braces in ' + name);
+}
+
+// Opens a page holding one form per id and hands back what was submitted. The
+// stand-in document offers no selector lookup, so using one throws.
+function openTab(tab, formIds) {
+  const forms = new Map(formIds.map((id) => [id, { id }]));
+  const submitted = [];
+  const loadOpeningTab = new Function('document', 'htmx',
+    extract('nd_load_opening_tab') + '; return nd_load_opening_tab;')(
+    { getElementById: (id) => forms.get(id) || null },
+    { trigger: (target, eventName) => { submitted.push({ target, eventName }); } });
+  loadOpeningTab(tab);
+  return { submitted, forms };
+}
+
+test('openingTab__naming_a_tab_on_the_page__submits_that_tabs_own_form', () => {
+  const { submitted, forms } = openTab('ports', ['details_form', 'ports_form']);
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].target, forms.get('ports_form'),
+    'htmx.trigger must be handed the element, not a string to select with');
+  assert.equal(submitted[0].eventName, 'submit');
+});
+
+test('openingTab__naming_no_tab_on_the_page__submits_nothing', () => {
+  for (const tab of ['nosuchtab', 'x,form,y', 'x,.container,y', 'ports_form,x', '*', '"']) {
+    assert.deepEqual(openTab(tab, ['details_form', 'ports_form']).submitted, [],
+      'a tab of ' + tab + ' must not submit anything');
+  }
+});
+
+test('netdiscoJs__loading_the_opening_tab__goes_through_the_id_lookup', () => {
+  const from = netdiscoSource.indexOf('document.body.dataset.ndActiveTab');
+  assert.notEqual(from, -1, 'netdisco.js still reads the opening tab from the layout');
+  const block = netdiscoSource.slice(from, netdiscoSource.indexOf('// tenant change', from));
+  assert.match(block, /nd_load_opening_tab\(active\)/);
+  assert.ok(!/htmx\.trigger|querySelector/.test(block),
+    'the opening tab is used as a selector again');
 });

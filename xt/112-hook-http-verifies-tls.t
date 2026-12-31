@@ -28,8 +28,8 @@ use Dancer qw/:moose :script !pass/;
 my $worker = vars->{'workers'}->{'hook'}->{'main'}->{'http'}->{0}->[0];
 
 sub run_hook {
-  my ($action_conf) = @_;
-  my (%client_args, $client);
+  my ($action_conf, $event_data) = @_;
+  my (%client_args, $client, $request);
 
   my $orig_new = \&HTTP::Tiny::new;
   local *HTTP::Tiny::new = sub {
@@ -39,16 +39,18 @@ sub run_hook {
     return $client;
   };
   local *HTTP::Tiny::request = sub {
+    my ($self, $method, $url, $options) = @_;
+    $request = { url => $url, content => $options->{'content'} };
     return { success => 1, status => 200, reason => 'OK' };
   };
 
   my $extra = encode_base64( to_json({
-    event_data  => { ip => '192.0.2.1' },
+    event_data  => ($event_data || { ip => '192.0.2.1' }),
     action_conf => $action_conf,
   }), '' );
   my $status = $worker->( FakeJob->new( extra => $extra ) );
 
-  return ($status, $client, \%client_args);
+  return ($status, $client, \%client_args, $request);
 }
 
 subtest 'hook_http__registered_worker__is_found' => sub {
@@ -88,6 +90,38 @@ subtest 'hook_http__timeout_configured__client_keeps_timeout' => sub {
   });
 
   is $client_args->{timeout}, 2.5, 'the configured timeout reaches the client';
+};
+
+my $event_with_tags = { ip => '192.0.2.1', location => 'Rack [% ip %]' };
+
+subtest 'hook_http__no_body_configured__sends_event_data_verbatim' => sub {
+  foreach my $settings ({}, { body => '' }, { body_is_template => 1 }) {
+    my ($status, undef, undef, $request) = run_hook(
+      { url => 'http://192.0.2.10/event', %$settings }, $event_with_tags);
+
+    my $label = to_json($settings);
+    is $status->status, 'done', "the hook ran to completion with $label";
+    is_deeply from_json($request->{content}), $event_with_tags,
+      "the event data arrives unchanged with $label";
+  }
+};
+
+subtest 'hook_http__body_configured__fills_in_the_body_and_url_templates' => sub {
+  my ($status, undef, undef, $request) = run_hook(
+    { url => 'http://192.0.2.10/event/[% ip %]', body => 'at [% location %]' },
+    $event_with_tags);
+
+  is $status->status, 'done', 'the hook ran to completion';
+  is $request->{url}, 'http://192.0.2.10/event/192.0.2.1', 'the url is filled in';
+  is $request->{content}, 'at Rack [% ip %]',
+    'the body is filled in once, and the value is not a template';
+};
+
+subtest 'hook_http__body_is_template_off__sends_the_configured_body_verbatim' => sub {
+  my (undef, undef, undef, $request) = run_hook(
+    { url => 'http://192.0.2.10/event', body => 'at [% ip %]', body_is_template => 0 });
+
+  is $request->{content}, 'at [% ip %]', 'the body is sent as written';
 };
 
 done_testing;

@@ -43,4 +43,26 @@ is(hostname_from_ip('127.0.0.1'), 'localhost', '127.0.0.1 allowed');
   is_deeply(\@got, [0, 1, 0], 'a group cycle matches only its own rules');
 }
 
+# the same rules as xt/20 checks for check_acl
+foreach my $case (
+  ['10.0.0.7',         ['!10.0.0.5-10'],                         0],
+  ['10.0.0.11',        ['!10.0.0.5-10'],                         1],
+  ['10.0.0.7',         ['op:and', '10.0.0.0/8', '!10.0.0.5-10'], 0],
+  ['10.0.0.11',        ['op:and', '10.0.0.0/8', '!10.0.0.5-10'], 1],
+  ['2001:db8::b',      ['2001:db8::a-f'],                        1],
+  ['2001:db8::b',      ['!2001:db8::a-f'],                       0],
+  ['::ffff:10.1.2.3',  ['10.1.2.0/24'],                          1],
+  ['::ffff:10.1.2.3',  ['10.1.3.0/24'],                          0],
+) {
+  my ($address, $rules, $want) = @$case;
+  is(App::Netdisco::Util::DNS::check_acl_no_ipaddr_only($address, $rules) ? 1 : 0, $want,
+    "checkAclNoIpaddrOnly__${address}__@$rules");
+}
+
+# NetAddr::IP looks up any other text as a host name
+ok(App::Netdisco::Util::DNS::is_address_text($_), "isAddressText__${_}__is_true")
+  for '192.0.2.1', '192.0.2.0/24', '192.0.2.1-9', '2001:db8::1', '::ffff:192.0.2.1', '2001:DB8::/32';
+ok(!App::Netdisco::Util::DNS::is_address_text($_), 'isAddressText__' . ($_ // 'undef') . '__is_false')
+  for undef, '', 'sw1', 'abc', 'face.be', 'a.b:c.example', '192.0.2.1.example.net';
+
 done_testing;

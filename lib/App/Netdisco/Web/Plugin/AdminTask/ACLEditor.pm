@@ -6,7 +6,7 @@ use Dancer::Plugin::Auth::Extensible;
 use Dancer::Plugin::Ajax;
 
 use App::Netdisco::Web::Plugin;
-use App::Netdisco::Util::ManagedConfig 'acl_txn_do';
+use App::Netdisco::Util::ManagedConfig qw/acl_txn_do bare_acl_rule/;
 
 use MIME::Base64 'decode_base64';
 
@@ -36,13 +36,21 @@ get '/ajax/content/admin/acleditor' => require_role admin => sub {
     }, { layout => undef };
 };
 
+# as the ajax keyword does for the ACL Manager routes
+sub _needs_ajax { send_error('Bad Request', 400) unless request->is_ajax }
+
 post '/ajax/control/admin/acleditor/add' => require_role setting('defanged_admin') => sub {
+    _needs_ajax();
     my $acl = param("acl_name");
     my $left_rule = param("left_rule");
     my $right_rule = param("right_rule");
     send_error('Bad Request', 400) unless $left_rule and $acl;
 
     acl_txn_do(sub {
+      # the ACL may have been renamed or deleted since the page was loaded
+      schema(vars->{'tenant'})->resultset('AccessControlListName')
+        ->find({ acl_name => $acl }) or send_error('Bad Request', 400);
+
       my $row = schema(vars->{'tenant'})->resultset('AccessControlListMap')
         ->create({
           acl_name => $acl,
@@ -61,6 +69,7 @@ post '/ajax/control/admin/acleditor/add' => require_role setting('defanged_admin
 };
 
 post '/ajax/control/admin/acleditor/delete' => require_role setting('defanged_admin') => sub {
+    _needs_ajax();
     my $id = param("id");
     my $acl = param("acl_name");
     send_error('Bad Request', 400) unless $id and $acl;
@@ -68,6 +77,8 @@ post '/ajax/control/admin/acleditor/delete' => require_role setting('defanged_ad
     acl_txn_do(sub {
       my $map = schema(vars->{'tenant'})->resultset('AccessControlListMap')
         ->find($id) or send_error('Bad Request', 400);
+      # the ACL may have been renamed since the page was loaded
+      $acl = $map->acl_name;
 
       schema(vars->{'tenant'})->resultset('AccessControlList')
         ->find($map->left_acl_id)->delete;
@@ -86,7 +97,7 @@ post '/ajax/control/admin/acleditor/delete' => require_role setting('defanged_ad
               acl_name => $acl,
               left_acl => {}, right_acl => {},
             });
-          $new->left_acl->update({ rules => ['group:__ANY__'] });
+          $new->left_acl->update({ rules => [ bare_acl_rule($acl) ] });
           $new->right_acl->update({ rules => ['group:__ANY__'] })
             if param("acl_type") and param("acl_type") eq 'host_host';
       }
@@ -96,6 +107,7 @@ post '/ajax/control/admin/acleditor/delete' => require_role setting('defanged_ad
 };
 
 post '/ajax/control/admin/acleditor/update' => require_role setting('defanged_admin') => sub {
+    _needs_ajax();
     my $id = param("id");
     my $acl = param("acl_name");
     send_error('Bad Request', 400) unless $id and $acl;
@@ -109,7 +121,6 @@ post '/ajax/control/admin/acleditor/update' => require_role setting('defanged_ad
                          @{ ref param('left_rule') ? param('left_rule')
                                                   : defined param('left_rule') ? [param('left_rule')]
                                                                                : [] };
-    @left_rules = ('group:__ANY__') if 0 == scalar @left_rules;
 
     my @right_rules   = map  {decode_base64($_)}
                         map  { s/^\d+\.//; $_ }
@@ -124,6 +135,9 @@ post '/ajax/control/admin/acleditor/update' => require_role setting('defanged_ad
     acl_txn_do(sub {
       my $row = schema(vars->{'tenant'})->resultset('AccessControlListMap')
         ->find($id) or send_error('Bad Request', 400);
+      # by the name on the row: the ACL may have been renamed since the page
+      # was loaded
+      @left_rules = (bare_acl_rule($row->acl_name)) if 0 == scalar @left_rules;
 
       schema(vars->{'tenant'})->resultset('AccessControlList')
         ->find($row->left_acl_id)->update({rules => \@left_rules });

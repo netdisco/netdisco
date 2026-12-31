@@ -22,11 +22,12 @@ use App::Netdisco::Web::Auth::Provider::DBIC;
 { package Test::FakeMsg;
   sub new { my ($c, %a) = @_; return bless { code => 0, entries => [], %a }, $c }
   sub code { $_[0]->{code} }
-  sub error { 'fake failure' }
+  sub error { $_[0]->{error} || 'fake failure' }
+  sub error_name { $_[0]->{name} || 'LDAP_OTHER' }
   sub entries { @{ $_[0]->{entries} } }
 }
 { package Test::FakeLDAP;
-  our (@calls, %tls_code, %tls_croak, %disconnected, %tls_args);
+  our (@calls, %tls_code, %tls_error, %tls_croak, %disconnected, %tls_args, %bind_result);
   sub new { my ($c, $server) = @_; return bless { server => $server }, $c }
   sub socket {
       my $self = shift;
@@ -38,12 +39,13 @@ use App::Netdisco::Web::Auth::Provider::DBIC;
       $tls_args{ $self->{server} } = \%args;
       die "$tls_croak{ $self->{server} } at Net/LDAP.pm line 1200.\n"
         if $tls_croak{ $self->{server} };
-      return Test::FakeMsg->new(code => $tls_code{ $self->{server} } || 0);
+      return Test::FakeMsg->new(code => $tls_code{ $self->{server} } || 0,
+        error => $tls_error{ $self->{server} });
   }
   sub bind {
       my ($self, $dn) = @_;
       push @calls, "bind $self->{server} " . ($dn // 'anonymous');
-      return Test::FakeMsg->new;
+      return Test::FakeMsg->new(%{ $bind_result{ $dn // 'anonymous' } || {} });
   }
   sub search {
       my $self = shift;
@@ -54,8 +56,15 @@ use App::Netdisco::Web::Auth::Provider::DBIC;
   sub disconnect { $disconnected{ $_[0]->{server} }++ }
 }
 
+our (%connect_fails, %connect_croak, %connect_args);
 { no warnings 'redefine';
-  *Net::LDAP::new = sub { shift; return Test::FakeLDAP->new(@_) };
+  *Net::LDAP::new = sub {
+    my ($class, $server, %args) = @_;
+    $connect_args{$server} = \%args;
+    die "$connect_croak{$server} at Net/LDAP.pm line 200.\n" if $connect_croak{$server};
+    if ($connect_fails{$server}) { $@ = $connect_fails{$server}; return undef }
+    return Test::FakeLDAP->new($server);
+  };
 }
 
 my $provider = bless {}, 'App::Netdisco::Web::Auth::Provider::DBIC';
@@ -63,11 +72,17 @@ set logger => 'capture';
 set log => 'error';
 my $trap = Dancer::Logger::Capture->trap;
 
+sub logged_errors { return map { $_->{message} } grep { $_->{level} eq 'error' } @{ $trap->read } }
+
 sub ldap_login {
     my (%conf) = @_;
     @Test::FakeLDAP::calls = ();
     %Test::FakeLDAP::tls_code = %{ delete $conf{tls_fails} || {} };
     %Test::FakeLDAP::tls_croak = %{ delete $conf{tls_croaks} || {} };
+    %Test::FakeLDAP::tls_error = %{ delete $conf{tls_errors} || {} };
+    %Test::FakeLDAP::bind_result = %{ delete $conf{binds} || {} };
+    %connect_fails = %{ delete $conf{connect_fails} || {} };
+    %connect_croak = %{ delete $conf{connect_croaks} || {} };
     %Test::FakeLDAP::disconnected = ();
     %Test::FakeLDAP::tls_args = ();
     $trap->read;
@@ -183,14 +198,118 @@ subtest 'ldapSession__tls_opts_verify_none_and_opts_verify_require__start_tls_ge
   is_deeply $Test::FakeLDAP::tls_args{ldap1}, { verify => 'none' };
 };
 
-subtest 'ldapSession__neither_has_verify__start_tls_gets_no_verify' => sub {
-  ldap_login(opts => { debug => 3 }, tls_opts => {});
-  is_deeply $Test::FakeLDAP::tls_args{ldap1}, {}, 'Net::LDAP keeps its own default';
-};
+# opts is undef when a site's "opts:" has nothing under it
+foreach my $case (
+  ['neither_has_verify',  { opts => { debug => 3 },      tls_opts => {} },                  'require'],
+  ['opts_is_null',        { opts => undef,               tls_opts => {} },                  'require'],
+  ['verify_is_null',      { opts => { verify => undef }, tls_opts => { verify => undef } }, 'require'],
+  ['verify_is_unknown',   { opts => { verify => 'yes' }, tls_opts => {} },                  'require'],
+  ['tls_verify_is_unknown', { opts => { verify => 'none' }, tls_opts => { verify => 1 } },  'require'],
+  ['verify_in_capitals',  { opts => { verify => 'NONE' }, tls_opts => {} },                 'NONE'],
+) {
+  my ($name, $conf, $expected) = @$case;
+  ldap_login(%$conf, servers => ['ldap1']);
+  is $Test::FakeLDAP::tls_args{ldap1}{verify}, $expected, "ldapSession__${name}__start_tls_gets_$expected";
+  my $unknown = ($name =~ m/unknown/ ? 1 : 0);
+  is scalar(grep { m/can be none, optional or require/ } logged_errors()), $unknown,
+    "ldapSession__${name}__". ($unknown ? 'logs_the_values' : 'logs_nothing');
+
+  ldap_login(%$conf, servers => ['ldaps://ldap1']);
+  is $connect_args{'ldaps://ldap1'}{verify},
+    ($name eq 'tls_verify_is_unknown' ? 'none' : $expected), "ldapSession__${name}__ldaps_gets_the_verify_of_opts";
+}
+
+ldap_login(servers => ['ldaps://[2001:db8::1]:636', 'ldap1'], connect_fails => { 'ldaps://[2001:db8::1]:636' => 'no' });
+is $connect_args{'ldaps://[2001:db8::1]:636'}{sslserver}, '2001:db8::1',
+  'ldapSession__ipv6_address__is_checked_without_brackets';
+ok !exists $connect_args{ldap1}{sslserver}, 'ldapSession__host_name__is_left_to_net_ldap';
 
 subtest 'ldapSession__opts_verify_set__does_not_change_the_setting' => sub {
   ldap_login(opts => { verify => 'require' }, tls_opts => {});
   is_deeply setting('ldap')->{tls_opts}, {}, 'tls_opts in the setting is not written to';
 };
+
+# A failed check names the lines that fix it, as many sites meet the shipped
+# default only when a login fails.
+my $CERTIFICATE = 'SSL connect attempt failed error:0A000086:SSL routines::certificate verify failed';
+my $HOSTNAME    = 'SSL connect attempt failed error: hostname verification failed';
+
+foreach my $case (
+  ['verify_from_opts', { opts => { verify => 'require' }, tls_opts => {} }, $CERTIFICATE,
+    'set "cafile: /path/to/ca.pem" under tls_opts', 'set "verify: none" under opts in the ldap setting.'],
+  ['verify_from_tls_opts', { opts => { verify => 'require' }, tls_opts => { verify => 'require' } }, $CERTIFICATE,
+    'set "cafile: /path/to/ca.pem" under tls_opts', 'set "verify: none" under tls_opts in the ldap setting.'],
+  ['wrong_host_name', { opts => { verify => 'require' }, tls_opts => {} }, $HOSTNAME,
+    'is not for "ldap1". Use a name from the certificate in "servers", or set "sslserver" under tls_opts',
+    'set "verify: none" under opts in the ldap setting.'],
+  ['wrong_sslserver', { opts => {}, tls_opts => { sslserver => 'other' } }, $HOSTNAME,
+    'is not for "other".', 'set "verify: none" under opts in the ldap setting.'],
+) {
+  my ($name, $conf, $reason, $why, $off) = @$case;
+  ldap_login(%$conf, servers => ['ldap1'], tls_fails => { ldap1 => 1 }, tls_errors => { ldap1 => $reason });
+  my @errors = logged_errors();
+  is scalar @errors, 1, "ldapSession__start_tls_fails_on_${name}__logs_one_error";
+  like $errors[0], qr/^LDAP StartTLS with ldap1 failed, server skipped: \Q$reason\E\. /,
+    "ldapSession__start_tls_fails_on_${name}__names_the_server_and_reason";
+  like $errors[0], qr/\Q$why\E/, "ldapSession__start_tls_fails_on_${name}__names_the_line_to_set";
+  like $errors[0], qr/\Q$off\E\z/, "ldapSession__start_tls_fails_on_${name}__names_the_line_to_turn_it_off";
+}
+
+ldap_login(servers => ['ldaps://ldap.example.com:636'], opts => { verify => 'require' }, tls_opts => undef,
+  connect_fails => { 'ldaps://ldap.example.com:636' => $CERTIFICATE });
+is_deeply [logged_errors()], ["LDAP connection to ldaps://ldap.example.com:636 failed, server skipped: $CERTIFICATE."
+  .' If the certificate has not expired, set "cafile: /path/to/ca.pem" under opts to the CA that signed it, or add'
+  .' that CA to the system CA store. To turn the check off, set "verify: none" under opts in the ldap setting.'],
+  'ldapSession__ldaps_certificate_fails__logs_how_to_fix_it';
+
+ldap_login(servers => ['ldaps://ldap.example.com:636'], opts => { verify => 'require' }, tls_opts => undef,
+  connect_fails => { 'ldaps://ldap.example.com:636' => $HOSTNAME });
+like +(logged_errors())[0], qr/is not for "ldap\.example\.com".* set "sslserver" under opts/,
+  'ldapSession__ldaps_host_name_fails__names_the_host_without_scheme_or_port';
+
+ok ldap_login(tls_opts => undef, connect_fails => { ldap1 => 'Connection refused' }),
+  'ldapSession__first_server_refuses__uses_the_next';
+is_deeply [logged_errors()], ['LDAP connection to ldap1 failed, server skipped: Connection refused'],
+  'ldapSession__first_server_refuses__logs_the_reason_and_no_advice';
+
+ok ldap_login(tls_opts => undef, connect_croaks => { ldap1 => 'Setting client public key but not client private key' }),
+  'ldapSession__connect_croaks_on_bad_opts__uses_the_next';
+is_deeply [logged_errors()],
+  ['LDAP connection to ldap1 failed, server skipped: Setting client public key but not client private key'],
+  'ldapSession__connect_croaks_on_bad_opts__logs_the_reason_without_the_perl_line';
+
+# A server that rejects the client certificate under TLS 1.3 says so only at the
+# bind, and that is logged. A wrong password is not.
+my $dn = 'uid=alice,ou=people';
+my %reset = (code => 82, name => 'LDAP_LOCAL_ERROR', error => 'Connection reset by peer');
+ok !ldap_login(servers => ['ldap1'], binds => { $dn => { code => 49, name => 'LDAP_INVALID_CREDENTIALS' } }),
+  'matchWithLdap__wrong_password__is_refused';
+is_deeply [logged_errors()], [], 'matchWithLdap__wrong_password__logs_nothing';
+
+ldap_login(servers => ['ldap1'], binds => { $dn => \%reset });
+is_deeply [logged_errors()], ['LDAP bind with ldap1 failed: Connection reset by peer (LDAP_LOCAL_ERROR)'],
+  'matchWithLdap__bind_cut_off__logs_the_server_and_reason';
+
+ldap_login(servers => ['ldap.example.com:3389'], binds => { $dn => \%reset },
+  tls_opts => { verify => 'require', clientcert => '/c.crt', clientkey => '/c.key' });
+like +(logged_errors())[0], qr{the server may have rejected that certificate.* -connect ldap\.example\.com:3389 -starttls ldap -cert /c\.crt -key /c\.key\z},
+  'matchWithLdap__bind_cut_off_with_client_certificate__says_how_to_check_it';
+
+ldap_login(servers => ['ldaps://ldap1'], binds => { $dn => \%reset },
+  tls_opts => { clientcert => '/c.crt', clientkey => '/c.key' });
+unlike +(logged_errors())[0], qr/clientcert/,
+  'matchWithLdap__ldaps_bind_cut_off__does_not_blame_a_start_tls_option';
+
+ldap_login(servers => ['ldap1'], binds => { $dn => { code => 48, name => 'LDAP_INAPPROPRIATE_AUTH' } },
+  tls_opts => { clientcert => '/c.crt', clientkey => '/c.key' });
+unlike +(logged_errors())[0], qr/clientcert/,
+  'matchWithLdap__bind_answered_with_an_error__does_not_blame_the_client_certificate';
+
+ldap_login(servers => ['ldap1'], proxy_user => 'cn=proxy', proxy_pass => 'x', binds => { 'cn=proxy' => \%reset });
+like +(logged_errors())[0], qr/^LDAP proxy bind with ldap1 failed: Connection reset by peer/,
+  'ldapSearch__proxy_bind_cut_off__logs_it_as_the_proxy_bind';
+ldap_login(servers => ['ldap1'], proxy_user => 'anonymous', binds => { anonymous => \%reset });
+like +(logged_errors())[0], qr/^LDAP anonymous bind with ldap1 failed/,
+  'ldapSearch__anonymous_bind_cut_off__logs_it_as_the_anonymous_bind';
 
 done_testing;

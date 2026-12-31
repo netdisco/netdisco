@@ -5,10 +5,21 @@ use App::Netdisco::Worker::Plugin;
 use aliased 'App::Netdisco::Worker::Status';
 
 use App::Netdisco::Transport::SNMP;
+use App::Netdisco::Util::Port 'device_change_check';
 
 register_worker({ phase => 'check' }, sub {
+  my ($job, $workerconf) = @_;
+  my $device = $job->device;
+
   return Status->error('Missing device (-d).')
-    unless defined shift->device;
+    unless defined $device;
+
+  return Status->error("Location skipped: $device not yet discovered")
+    unless $device->in_storage;
+
+  return Status->error("Permission denied to change location")
+    unless device_change_check($device, 'location', $job->username);
+
   return Status->done('Location is able to run');
 });
 

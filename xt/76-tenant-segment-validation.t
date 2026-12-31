@@ -113,4 +113,21 @@ subtest 'tenant_route__markup_in_the_segment__does_not_reach_the_document_head' 
       'and the head carries the links it would have broken out of';
 };
 
+subtest 'tenant_route__tenant_repeated_in_the_path__is_not_forwarded_again' => sub {
+    is dancer_response(GET => "/t/netdisco$_")->status, 404, "/t/netdisco$_"
+      for '/t/netdisco/login', '/t/netdisco/', '/t/netdisco/t/netdisco/login';
+};
+
+subtest 'requestPath__tenant_marker_later_in_the_path__still_gets_the_prefix' => sub {
+    my $seen = sub {
+        my $path = shift;
+        local Dancer::SharedData->vars->{'tenant'} = 'netdisco';
+        return Dancer::Request->new_for_request(GET => $path)->path;
+    };
+    is $seen->('/api/v1/port/a/t/b'), '/t/netdisco/api/v1/port/a/t/b',
+      'a port name does not count as the prefix';
+    is $seen->('/t/netdisco/device'), '/t/netdisco/device', 'one prefix is enough';
+    is $seen->('/device'), '/t/netdisco/device', 'an ordinary path gets it';
+};
+
 done_testing;

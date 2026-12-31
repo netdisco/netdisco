@@ -47,6 +47,7 @@ use App::Netdisco::Backend::Job;
 use App::Netdisco::JobQueue 'jq_insert';
 use App::Netdisco::Util::Device 'get_device';
 use App::Netdisco::Util::SNMPText 'decode_cli_extra';
+use App::Netdisco::Util::Worker 'strip_bind_values';
 use App::Netdisco::Worker::Actions qw/supported_actions supported_stages/;
 
 use Getopt::Long;
@@ -251,7 +252,7 @@ else {
     }
     catch {
       $job->status('error');
-      $job->log("error running job: $_");
+      $job->log(strip_bind_values("error running job: $_"));
     };
 
     if ($job->log eq 'failed to report from any worker!' and not $job->only_namespace) {

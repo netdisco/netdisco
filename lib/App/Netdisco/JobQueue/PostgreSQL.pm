@@ -3,7 +3,7 @@ package App::Netdisco::JobQueue::PostgreSQL;
 use Dancer qw/:moose :syntax :script/;
 use Dancer::Plugin::DBIC 'schema';
 
-use App::Netdisco::Util::Device 'get_denied_actions';
+use App::Netdisco::Util::Device qw/get_denied_actions get_device/;
 use App::Netdisco::Backend::Job;
 use App::Netdisco::DB::ExplicitLocking ':modes';
 
@@ -17,6 +17,7 @@ our @EXPORT_OK = qw/
   jq_getsome
   jq_locked
   jq_queued
+  jq_waiting
   jq_lock
   jq_defer
   jq_complete
@@ -175,15 +176,29 @@ sub jq_queued {
   })->get_column('device')->all;
 }
 
+sub jq_waiting {
+  my $job_type = shift;
+
+  return schema(vars->{'tenant'})->resultset('Admin')->search({
+    device => { '!=' => undef},
+    action => $job_type,
+    status => 'queued',
+    backend => undef,
+  })->get_column('device')->all;
+}
+
 sub jq_lock {
   my $job = shift;
   return true unless $job->id;
   my $happy = false;
 
-  # lock db row and update to show job has been picked
+  # lock db row and update to show job has been picked. backend => undef:
+  # managers that read the same job in jq_getsome all reach this update, and
+  # each would claim it and run it once the earlier one committed
   try {
     my $updated = schema(vars->{'tenant'})->resultset('Admin')
-      ->search({ job => $job->id, status => 'queued' }, { for => 'update' })
+      ->search({ job => $job->id, status => 'queued', backend => undef },
+               { for => 'update' })
       ->update({
           status  => 'queued',
           backend => setting('workers')->{'BACKEND'},
@@ -212,11 +227,17 @@ sub jq_defer {
 
   # the deferrable_actions setting exists as a workaround to this behaviour
   # should it be needed by any action (that is, per-device action but
-  # do not increment deferrals count and simply try to run again).
+  # do not increment deferrals count and simply try to run again).
+
+  # a change that a user asked for is different: it needs the write community,
+  # which says nothing of whether the device can be polled. it is not counted,
+  # and so ends in an error, as nothing else would stop it from being retried.
+  my $is_change = scalar grep { $job->action eq $_ }
+    qw/contact location portcontrol portname power vlan/;
 
   try {
     schema(vars->{'tenant'})->resultset('DeviceSkip')->txn_do_locked(EXCLUSIVE, sub {
-      if ($job->device
+      if ($job->device and not $is_change
           and not scalar grep { $job->action eq $_ }
                               @{ setting('deferrable_actions') || [] }) {
 
@@ -232,9 +253,11 @@ sub jq_defer {
         ->search({ job => $job->id }, { for => 'update' })
         ->update({
             device => $job->device, # if job had alias this sets to canonical
-            status => 'queued',
-            backend => undef,
-            started => undef,
+            ($is_change ? (
+              status => 'error', finished => \'LOCALTIMESTAMP',
+            ) : (
+              status => 'queued', backend => undef, started => undef,
+            )),
             log => $job->log,
         });
     });
@@ -357,9 +380,17 @@ sub jq_insert {
           my $spec = $jobs->[0];
           my $row = undef;
 
+          # the device that the routes made their role and field checks on,
+          # which is not the address as sent when another device lists it
+          my $device = get_device("$spec->{device}");
+          die 'failed to find row for custom field update'
+            unless $device and $device->in_storage;
+          my $device_ip = $device->ip;
+
           if ($spec->{port}) {
               $row = schema(vars->{'tenant'})->resultset('DevicePort')
-                                             ->find($spec->{port}, $spec->{device});
+                                             # always plain text
+                                             ->find({ port => "$spec->{port}", ip => "$device_ip" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}
@@ -368,7 +399,7 @@ sub jq_insert {
           }
           else {
               $row = schema(vars->{'tenant'})->resultset('Device')
-                                             ->find($spec->{device});
+                                             ->find({ ip => "$device_ip" });
               undef $row unless
                 scalar grep {('cf_'. $_) eq $spec->{action}}
                             grep {defined}

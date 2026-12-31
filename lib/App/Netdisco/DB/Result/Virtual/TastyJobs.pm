@@ -18,12 +18,12 @@ __PACKAGE__->result_source_instance->view_definition(<<ENDSQL
       WHERE admin.status = 'queued'
         AND admin.backend IS NULL
         AND ds.device IS NULL
-        AND (split_part(admin.action, '::', 1) = ANY (string_to_array(btrim(?, '{"}'), '","'))) = ?::boolean)
+        AND (split_part(admin.action, '::', 1) = ANY ((SELECT string_to_array(btrim(?, '{"}'), '","'))::text[])) = ?::boolean)
 
   SELECT my_jobs.*,
          CASE WHEN ( (my_jobs.username IS NOT NULL AND (((ds.deferrals = 0 OR ds.deferrals IS NULL) AND ds.last_defer IS NULL)
                                                         OR my_jobs.entered > ds.last_defer))
-                    OR (my_jobs.action = ANY (string_to_array(btrim(?, '{"}'), '","'))) )
+                    OR (my_jobs.action = ANY ((SELECT string_to_array(btrim(?, '{"}'), '","'))::text[])) )
               THEN 100
               ELSE 0
           END AS job_priority
@@ -38,7 +38,17 @@ __PACKAGE__->result_source_instance->view_definition(<<ENDSQL
       OR (ds.deferrals IS NULL AND ds.last_defer IS NULL)
       OR ds.last_defer <= ( LOCALTIMESTAMP - ?::interval )
 
+   -- known devices first, then new ones, then those that did not answer
    ORDER BY job_priority DESC,
+            CASE WHEN my_jobs.username IS NULL
+                      AND my_jobs.device IS NOT NULL
+                      AND split_part(my_jobs.action, '::', 1) = 'discover'
+                      AND NOT EXISTS (SELECT 1 FROM device WHERE device.ip = my_jobs.device)
+                 THEN 1
+                 WHEN ds.deferrals > 0
+                 THEN 1
+                 ELSE 0
+             END,
             ds.deferrals ASC NULLS FIRST,
             ds.last_defer ASC NULLS LAST,
             device_key DESC NULLS LAST,

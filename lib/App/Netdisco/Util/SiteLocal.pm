@@ -327,6 +327,42 @@ my @RULES = (
              . 'own script, update that library to a build that needs no '
              . 'jQuery, or drop it, rather than rewriting its calls.',
   },
+  {
+    name    => 'table-column-render',
+    release => '2.123000',
+    # a column object written on one line which names its data and no render
+    pattern => qr/\{\s*"data"\s*:\s*"[^"]*"(?:\s*,\s*"(?!render")[^"]*"\s*:\s*(?:"[^"]*"|[\w.]+))*\s*\}/,
+    advice  => 'a table whose rows arrive as JSON now shows a column that '
+             . 'names no render as text. Add "render":"escape" for text, or '
+             . '"render":"raw" where the server builds the markup of the '
+             . 'cell. A table whose rows are in the page is not affected.',
+  },
+  {
+    name    => 'users-token-acl-option',
+    release => '2.123000',
+    # the condition the shipped ajax/admintask/users.tt had around its
+    # token_acl select, before the select gained an option for a held name
+    # that is not in the list
+    pattern => qr/\[%-?\s*IF\s+host_group_acls\.size\s*>\s*0\s*-?%\]/,
+    advice  => 'the token_acl select in ajax/admintask/users.tt now has an '
+             . 'option for an ACL the user holds that is not in the list. '
+             . 'Without it, saving such a user sends None and removes the '
+             . 'ACL from their API token. Re-copy the select from this '
+             . 'release.',
+  },
+  {
+    name    => 'users-token-acl-held',
+    release => '2.123001',
+    # the shipped ajax/admintask/users.tt disabled its token_acl select for
+    # every user but a Permanent Token one
+    pattern => qr/\[%-?\s*IF\s+NOT\s+row\.token_auth_only\s*-?%\]\s*disabled/,
+    advice  => 'the token_acl select in ajax/admintask/users.tt is now '
+             . 'enabled, and marked data-nd-held, for every user whose API '
+             . 'token is limited to an ACL. Without that, the ACL of a user '
+             . 'who is not a Permanent Token user cannot be changed in User '
+             . 'Management, and changing a login method can lose it. Re-copy '
+             . 'the select from this release.',
+  },
 );
 
 # Rules that fault what a file does NOT contain, so a finding has no line.

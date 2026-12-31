@@ -42,7 +42,8 @@ use Dancer ':script';
 use Dancer::Plugin::DBIC 'schema';
 use Dancer::Plugin::Passphrase;
 use App::Netdisco::JobQueue 'jq_insert';
-use App::Netdisco::Util::Token 'random_token';
+use App::Netdisco::Util::Token 'ensure_session_key';
+use App::Netdisco::Util::DatabaseTLS 'database_tls_env';
 
 info "App::Netdisco $App::Netdisco::VERSION loaded.";
 
@@ -96,8 +97,8 @@ Netdisco web session cookie, in the C<sessions> table under the id
 C<dancer_session_cookie_key>. The key is read from the operating system random
 source using L<Crypt::URandom>.
 
-It is written only when that row is absent, so running this script again,
-including on upgrade, never replaces the key and never signs anybody out.
+It is written when that row is absent, or when it holds a key in the older, 32
+character format. Otherwise running this script again does not replace the key.
 
 To rotate the key, for instance if you believe it has been disclosed, delete
 the row:
@@ -108,15 +109,8 @@ then run this script again and answer yes to the database schema update, and
 restart the Netdisco web service. Every logged-in user is signed out and must
 log in again.
 
-An earlier release took this key from PostgreSQL's C<random()>, which is not a
-cryptographically secure generator. Such a key is 32 characters long where a
-key from this release is 64, so:
-
-  SELECT length(a_session) FROM sessions
-    WHERE id = 'dancer_session_cookie_key';
-
-reports which of the two your deployment holds. Rotate as above if it reports
-32.
+After a key is replaced, restart the web service. It logs a warning at startup
+while the stored key is in the older format.
 
 =cut
 
@@ -247,10 +241,13 @@ sub deploy_db {
   }
 
   # set initial dancer web session cookie key
-  schema('netdisco')->resultset('Session')->find_or_create(
-    {id => 'dancer_session_cookie_key', a_session => random_token()},
-    {key => 'primary'},
-  );
+  if (ensure_session_key(schema('netdisco')->resultset('Session')) eq 'replaced') {
+      say '';
+      print color 'bold red';
+      say 'The key for web sessions was in an older format, so it has been replaced.';
+      say 'Restart netdisco-web now. All users will have to log in again.';
+      print color 'reset';
+  }
 }
 
 sub get_userpass {
@@ -277,6 +274,7 @@ sub deploy_oui {
 
   if ($resp->{success}) {
       # by loading App::Netdisco, Configuration has set necessary psql env vars
+      local %ENV = (%ENV, database_tls_env());
       system("psql -X -v ON_ERROR_STOP=0 -v ON_ERROR_ROLLBACK=on -q -f ${file}");
       unlink $file;
       say 'done.';
@@ -303,16 +301,20 @@ sub deploy_mibs {
     $resp = HTTP::Tiny->new(verify_SSL => $verify_SSL)->mirror($url, $file);
 
     if ($resp->{success}) {
+      # unpacked aside, because the parent is usually the Netdisco home directory
+      # and only the MIBs folder may be written there
+      my $unpacked = $mibhome->parent->subdir("netdisco-mibs-$ver.$$");
       my $ae = Archive::Extract->new(archive => $file, type => 'tgz');
-      $ae->extract(to => $mibhome->parent->stringify);
+      $ae->extract(to => $unpacked->stringify);
 
-      my $from = file($mibhome->parent->stringify, "netdisco-mibs-$ver");
+      my $from = file($unpacked->stringify, "netdisco-mibs-$ver");
       my $to = file($mibhome->parent->stringify, 'netdisco-mibs');
 
-      if (-d $from) {
+      if (-d $from and not -l $from) {
         File::Path::remove_tree($to, { verbose => 0 });
         File::Copy::move($from, $to);
       }
+      File::Path::remove_tree($unpacked->stringify, { verbose => 0 });
       unlink $file;
     }
     else { ++$fail }

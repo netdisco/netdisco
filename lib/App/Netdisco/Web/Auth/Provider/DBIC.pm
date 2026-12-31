@@ -21,20 +21,36 @@ use NetAddr::IP::Lite ':lower';
 
 use App::Netdisco::Util::Permission 'check_acl';
 use App::Netdisco::Util::Web
-  qw/trusted_client_address warn_forwarded_address_ignored
+  qw/password_octets trusted_client_address warn_forwarded_address_ignored
      tacacs_configured tacacs_unavailable/;
 
 sub authenticate_user {
     my ($self, $username, $password) = @_;
     return unless defined $username;
 
-    my $user = $self->get_user_details($username) or return;
-    return unless $user->in_storage;
+    my $user = $self->get_user_details($username);
+    if (not $user or not $user->in_storage) {
+        _spend_password_check($password);
+        return;
+    }
     return $self->match_password($password, $user);
+}
+
+# the same work as for a password that is checked
+my $unused_hash;
+sub _spend_password_check {
+    my $password = password_octets(shift) or return;
+    try {
+        $unused_hash ||= passphrase('unused')->generate;
+        passphrase($password)->matches($unused_hash);
+    };
+    return;
 }
 
 sub get_user_details {
     my ($self, $username) = @_;
+    # a name is text
+    return undef if ref $username;
 
     my $settings = $self->realm_settings;
     my $database = schema($settings->{schema_name})
@@ -43,11 +59,20 @@ sub get_user_details {
     my $users_table     = $settings->{users_resultset}       || 'User';
     my $username_column = $settings->{users_username_column} || 'username';
 
+    # case insensitive match on username, no wildcards
+    (my $pattern = $username) =~ s/([\\%_])/\\$1/g;
+
     my $user = try {
-      $database->resultset($users_table)->find({
-          # case insensitive match on username, no wildcards
-          $username_column => { -ilike => quotemeta($username) },
-      });
+      # not a valid name
+      return if $username =~ m/\0/;
+
+      my @found = $database->resultset($users_table)->search({
+          $username_column => { -ilike => $pattern },
+      })->all;
+
+      # names may differ by case alone, and then only an exact match counts
+      my ($exact) = grep { $_->get_column($username_column) eq $username } @found;
+      $exact || (1 == scalar @found ? $found[0] : undef);
     };
 
     # each of these settings permits no user in the database
@@ -179,7 +204,12 @@ sub match_with_local_pass {
     my $settings = $self->realm_settings;
     my $password_column = $settings->{users_password_column} || 'password';
 
-    return unless $password and $user->$password_column;
+    return unless $password;
+    if (not $user->$password_column) {
+        _spend_password_check($password);
+        return;
+    }
+    $password = password_octets($password);
 
     if ($user->$password_column !~ m/^{[A-Z]+}/) {
         my $sum = Digest::MD5::md5_hex($password);
@@ -192,11 +222,16 @@ sub match_with_local_pass {
             return 1;
         }
         else {
+            _spend_password_check($password);
             return 0;
         }
     }
     else {
-        return 0 unless passphrase($password)->matches($user->$password_column);
+        if (not passphrase($password)->matches($user->$password_column)) {
+            # the same work for every hash
+            _spend_password_check($password) if password_hash_is_stale($user->$password_column);
+            return 0;
+        }
 
         # a hash carries the work factor it was made with, so a raised setting
         # reaches an existing password only by rewriting it on a good login
@@ -255,6 +290,7 @@ sub match_with_ldap {
         $ldap->unbind(); # take down session
 
         return 1 unless $msg->code();
+        _log_ldap_bind_failure($conf, $server, $msg, '');
     }
 
     return undef;
@@ -262,17 +298,24 @@ sub match_with_ldap {
 
 sub _ldap_session {
     my ($conf, $server) = @_;
-    my $ldap = Net::LDAP->new($server, %{ $conf->{opts} || {} }) or return;
+    my ($ldap, $refusal);
+    my %opts = _ldap_options($conf, $server, 'opts');
+    try {
+        $ldap = Net::LDAP->new($server, %opts);
+        $refusal = ($@ || 'unknown reason') unless $ldap;
+    }
+    catch { $refusal = _without_perl_line($_) };
+    if (not $ldap) {
+        error sprintf 'LDAP connection to %s failed, server skipped: %s',
+          $server, _ldap_reason($conf, $server, $refusal, 'opts', \%opts);
+        return;
+    }
     return $ldap unless $conf->{tls_opts};
     return $ldap if $ldap->socket->isa('IO::Socket::SSL');
 
-    my %tls_opts = %{ $conf->{tls_opts} };
-    my $opts_verify = ref {} eq ref $conf->{opts} ? $conf->{opts}{verify} : undef;
-    $tls_opts{verify} = $opts_verify
-      if defined $opts_verify and not exists $tls_opts{verify};
-
+    my %tls_opts = _ldap_options($conf, $server, 'tls_opts', $opts{verify});
     my $msg = try { $ldap->start_tls(%tls_opts) } catch {
-        (my $reason = "$_") =~ s/ at \S+ line \d+\.?\s*\z//;
+        my $reason = _without_perl_line($_);
         error sprintf 'LDAP StartTLS with %s could not start, server skipped: %s'
           . ' (check tls_opts in the ldap setting)', $server, $reason;
         undef;
@@ -280,9 +323,81 @@ sub _ldap_session {
     return $ldap if $msg and not $msg->code();
 
     error sprintf 'LDAP StartTLS with %s failed, server skipped: %s',
-      $server, $msg->error() if $msg;
+      $server, _ldap_reason($conf, $server, $msg->error(), 'tls_opts', \%tls_opts) if $msg;
     $ldap->disconnect();
     return;
+}
+
+# the options under $key in the ldap setting. Net::LDAP takes any verify that it
+# does not know as none
+sub _ldap_options {
+    my ($conf, $server, $key, $default) = @_;
+    my %options = (ref {} eq ref $conf->{$key} ? %{ $conf->{$key} } : ());
+
+    my $verify = $options{verify} // $default // 'require';
+    if ($verify !~ m/\A(?:none|optional|require)\z/i) {
+        error sprintf '"verify: %s" under %s in the ldap setting is taken as require.'
+          . ' It can be none, optional or require.', $verify, $key;
+        $verify = 'require';
+    }
+    $options{verify} = $verify;
+
+    # a certificate has an IPv6 address without the brackets
+    $options{sslserver} //= $1 if $server =~ m/\[([^\]]+)\]/;
+    return %options;
+}
+
+sub _without_perl_line {
+    (my $reason = shift) =~ s/ at \S+ line \d+\.?\s*\z//;
+    return $reason;
+}
+
+# the reason, and when the server's certificate failed the check, what to set.
+# $key is where the options of this path are: opts for ldaps://, tls_opts for
+# StartTLS
+sub _ldap_reason {
+    my ($conf, $server, $reason, $key, $options) = @_;
+    return $reason
+      unless $reason =~ m/(certificate verify|hostname verification) failed/;
+    my $is_name = ($1 eq 'hostname verification');
+
+    my $from = (($key eq 'tls_opts' and defined $conf->{tls_opts}{verify}) ? 'tls_opts' : 'opts');
+    my ($host) = _ldap_host_and_port($server);
+    my $name = $options->{sslserver} // $host;
+
+    return qq{$reason. }
+      . ($is_name
+          ? qq{The server's certificate is not for "$name". Use a name from the certificate in "servers",}
+            . qq{ or set "sslserver" under $key to one, which then applies to every server.}
+          : qq{If the certificate has not expired, set "cafile: /path/to/ca.pem" under $key to the CA that signed it,}
+            . ' or add that CA to the system CA store.')
+      . qq{ To turn the check off, set "verify: none" under $from in the ldap setting.};
+}
+
+sub _ldap_host_and_port {
+    (my $host = shift) =~ s{^\w+://|/.*}{}g;
+    my $port = ($host =~ s/^([^:]+|\[.*\]):(\d+)$/$1/ ? $2 : 389);
+    return ($host, $port);
+}
+
+# a wrong password (49) is not worth an error. with TLS 1.3 a server that
+# rejects the client certificate says so here, and not at StartTLS
+sub _log_ldap_bind_failure {
+    my ($conf, $server, $msg, $kind) = @_;
+    return if not $msg->code() or $msg->code() == 49;
+
+    my $hint = '';
+    my $cert = ($conf->{tls_opts} || {})->{clientcert};
+    my $is_ldaps = ($server =~ m{^ldaps://}i or lc(($conf->{opts} || {})->{scheme} || '') eq 'ldaps');
+    # 1, 81 and 82: the connection ended, and not an answer to the bind
+    if ($cert and not $is_ldaps and grep { $msg->code() == $_ } 1, 81, 82) {
+        $hint = sprintf '. The ldap setting has "clientcert" under tls_opts: the server may have rejected'
+          . ' that certificate (with TLS 1.3 this shows up at the bind, not at StartTLS). Check with:'
+          . ' openssl s_client -connect %s:%s -starttls ldap -cert %s -key %s',
+          _ldap_host_and_port($server), $cert, ($conf->{tls_opts}{clientkey} || '');
+    }
+    error sprintf 'LDAP %sbind with %s failed: %s (%s)%s',
+      $kind, $server, $msg->error(), $msg->error_name(), $hint;
 }
 
 sub _ldap_search {
@@ -302,6 +417,8 @@ sub _ldap_search {
         else {
             $msg = $ldap->bind();
         }
+        _log_ldap_bind_failure($conf, $server, $msg,
+          (($user and $user ne 'anonymous') ? 'proxy ' : 'anonymous '));
 
         $msg = $ldap->search(
           base   => $conf->{base},
@@ -318,17 +435,22 @@ sub _ldap_search {
     return undef;
 }
 
+my $MESSAGE_AUTHENTICATOR = 80;
+my $WARNED_MESSAGE_AUTHENTICATOR = 0;
+
 sub match_with_radius {
   my($self, $pass, $user) = @_;
-  return unless setting('radius') and ref {} eq ref setting('radius');
-
   my $conf = setting('radius');
+  return unless ref {} eq ref $conf and $conf->{'server'};
+
   my $servers = (ref [] eq ref $conf->{'server'}
     ? $conf->{'server'} : [$conf->{'server'}]);
+  return unless scalar @$servers;
   my $radius = Authen::Radius->new(
     NodeList => $servers,
     Secret   => $conf->{'secret'},
     TimeOut  => $conf->{'timeout'} || 15,
+    Rfc3579MessageAuth => 1,
   );
   my $dict_dir = Path::Class::Dir->new( dist_dir('App-Netdisco') )
     ->subdir('contrib')->subdir('raddb')->file('dictionary')->stringify;
@@ -336,7 +458,7 @@ sub match_with_radius {
 
   $radius->add_attributes(
      { Name => 'User-Name',         Value => $user },
-     { Name => 'User-Password',     Value => $pass }
+     { Name => 'User-Password',     Value => password_octets($pass) }
   );
 
   if ($conf->{'vsa'}) {
@@ -357,9 +479,23 @@ sub match_with_radius {
   $radius->send_packet(ACCESS_REQUEST);
 
   my $type = $radius->recv_packet();
-  my $radius_return = ($type eq ACCESS_ACCEPT) ? 1 : 0;
+  return 0 unless defined $type and $type eq ACCESS_ACCEPT;
 
-  return $radius_return;
+  # recv_packet() checks this attribute when the reply has it (RFC 3579)
+  if (not grep { $_->{Code} == $MESSAGE_AUTHENTICATOR } $radius->get_attributes) {
+    if ($conf->{'require_message_authenticator'} // 1) {
+      error sprintf 'RADIUS login for %s refused: the reply has no Message-Authenticator.'
+        .' Update the RADIUS server to send one, or set'
+        .' require_message_authenticator: false under radius to accept such replies.', $user;
+      return 0;
+    }
+    warning 'The RADIUS server sends no Message-Authenticator in its replies.'
+      .' Update it, then remove require_message_authenticator: false from the'
+      .' radius setting.'
+      unless $WARNED_MESSAGE_AUTHENTICATOR++;
+  }
+
+  return 1;
 }
 
 sub match_with_tacacs {

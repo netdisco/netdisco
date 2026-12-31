@@ -14,6 +14,7 @@ use HTML::Entities ();
 use URI ();
 use URI::QueryParam ();
 use Try::Tiny;
+use Socket qw/inet_pton AF_INET AF_INET6/;
 
 use base 'Exporter';
 our @EXPORT = ();
@@ -26,18 +27,22 @@ our @EXPORT_OK = qw/
   request_is_api_report
   request_is_api_search
   trusted_client_address
+  job_client_address
+  logged_client_address
+  peer_is_trusted_proxy
+  password_octets
   warn_forwarded_address_ignored
   device_display_name
   page_title
   pane_chrome
   pane_history_header
+  add_query_params
   escape_for_script_context
   escape_results_token
   omit_empty_columns
   tacacs_configured
   tacacs_unavailable
   tacacs_startup_warning
-  ldap_tls_startup_warnings
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -138,8 +143,9 @@ sub trusted_client_address {
 
   return $peer unless _is_trusted_proxy($peer);
 
-  my @chain = map { _unmapped($_) } grep { length } split m/\s*,\s*/,
-    (request->env->{HTTP_X_FORWARDED_FOR} || '');
+  my @chain = map { _unmapped($_) } grep { length }
+              map { s/^\s+//r =~ s/\s+$//r }
+              split m/,/, (request->env->{HTTP_X_FORWARDED_FOR} || '');
   return $peer unless scalar @chain;
 
   while (scalar @chain > 1 and _is_trusted_proxy($chain[-1])) {
@@ -178,6 +184,47 @@ sub _is_trusted_proxy {
   # check_acl, not the acl_matches wrappers: both answer true for an absent or
   # empty list, which here would trust every peer.
   return check_acl($address, setting('trusted_proxies')) ? true : false;
+}
+
+=head2 logged_client_address
+
+The client address to store with a log row: C<trusted_client_address>, or the
+peer that opened the connection when a trusted proxy forwarded something that
+is not an address. Returns undef outside a request.
+
+=cut
+
+sub logged_client_address {
+  return undef unless request;
+  my $address = try { trusted_client_address() };
+  return $address if defined $address
+    and (inet_pton(AF_INET, $address) or inet_pton(AF_INET6, $address));
+  return try { _socket_peer_address() };
+}
+
+=head2 job_client_address
+
+The client address to store with a job that a web or API request queues, as
+C<logged_client_address>.
+
+Never returns undef, because a job with no client address is one that
+C<netdisco-do> or the schedule queued.
+
+=cut
+
+sub job_client_address {
+  return (logged_client_address() || '127.0.0.1');
+}
+
+=head2 peer_is_trusted_proxy
+
+True if the peer that opened the connection is named in the C<trusted_proxies>
+setting, and so may speak for its clients in request headers.
+
+=cut
+
+sub peer_is_trusted_proxy {
+  return _is_trusted_proxy(_socket_peer_address());
 }
 
 =head2 warn_forwarded_address_ignored( $what )
@@ -230,6 +277,42 @@ sub sql_match {
   return ( wantarray ? ($text, {-ilike => $text}) : $text );
 }
 
+=head2 password_octets( $password )
+
+The bytes to hash for a password. One that has characters above U+00FF is
+encoded. Any other is returned as it is, so that its stored hash still matches.
+
+=cut
+
+sub password_octets {
+  my $password = shift;
+  utf8::encode($password)
+    if defined $password and $password =~ m/[^\x00-\xFF]/;
+  return $password;
+}
+
+# What this pattern captures, or an empty list:
+#   ^([^:\/.]+)[-\ :\/\.]+([^:\/.0-9]+)(\d+)?$
+# in time proportional to the length of the name
+sub _word_char_word {
+  my ($body, $digits) = $_[0] =~ m/\A(.*[^0-9])([0-9]+)?\n?\z/s or return;
+  my ($first, $separators, $second)
+    = $body =~ m/\A([^:\/.]++)([-\ :\/.]++)(.*)\z/s;
+
+  if (defined $second) {
+      # the separators take all they can, but have to leave one character
+      $second = substr $separators, -1 if not length $second;
+  }
+  elsif ($body !~ m/[:\/.]/ and length $body > 2) {
+      my ($at) = sort { $b <=> $a }
+                 map { rindex $body, $_, length($body) - 2 } '-', ' ';
+      ($first, $second) = (substr($body, 0, $at), substr($body, $at + 1)) if $at > 0;
+  }
+
+  return unless defined $second and $second =~ m/\A[^:\/.0-9]+\z/;
+  return ($first, $second, $digits);
+}
+
 =head2 sort_port( $a, $b )
 
 Sort port names of various types used by device vendors. Interface is as
@@ -248,7 +331,6 @@ sub sort_port {
     my $numeric        = qr{^([\d\.]+)$};
     my $dotted_numeric = qr{^(\d+)[:.](\d+)$};
     my $letter_number  = qr{^([a-zA-Z]+)(\d+)$};
-    my $wordcharword   = qr{^([^:\/.]+)[-\ :\/\.]+([^:\/.0-9]+)(\d+)?$}; #port-channel45
     my $netgear        = qr{^Slot: (\d+) Port: (\d+) }; # "Slot: 0 Port: 15 Gigabit - Level"
     my $ciscofast      = qr{^
                             # Word Number slash (Gigabit0/)
@@ -273,8 +355,8 @@ sub sort_port {
         @a = ($1,$2);
         push @a, split(/[:\/]/,$3);
         push @a, $4 if defined $4;
-    } elsif ($aval =~ $wordcharword) {
-        @a = ($1,$2,$3);
+    } elsif (my @words = _word_char_word($aval)) { # port-channel45
+        @a = @words;
     } else {
         @a = ($aval);
     }
@@ -291,8 +373,8 @@ sub sort_port {
         @b = ($1,$2);
         push @b, split(/[:\/]/,$3);
         push @b, $4 if defined $4;
-    } elsif ($bval =~ $wordcharword) {
-        @b = ($1,$2,$3);
+    } elsif (my @words = _word_char_word($bval)) {
+        @b = @words;
     } else {
         @b = ($bval);
     }
@@ -637,6 +719,44 @@ sub _escape_attr {
   return HTML::Entities::encode_entities(shift, q{<>&"'});
 }
 
+=head2 add_query_params( $uri, @params )
+
+Adds the names and values in C<@params> to the query of the L<URI> object
+C<$uri>. A value may be an array reference, for a repeated parameter, or
+undefined, for a name on its own.
+
+For names that are not in the query yet, the result is what one C<query_param>
+call for each would leave. Use this for more than a few names.
+
+=cut
+
+sub add_query_params {
+  my ($uri, @params) = @_;
+  my @query = $uri->query_form;
+  my $has_value = scalar @query;
+
+  while (my ($name, $value) = splice @params, 0, 2) {
+    my @values = (ref [] eq ref $value) ? @$value : ($value);
+
+    # URI does not read a query without any "=" as a form, so query_param()
+    # forgets the names on their own that come before the first value
+    @query = () unless $has_value;
+    $has_value ||= grep {defined} @values;
+
+    push @query, map {; _as_octets($name) => _as_octets($_) } @values;
+  }
+
+  $uri->query_form(\@query);
+}
+
+# Parameter values are decoded text, but parameter names and what is read from
+# a cookie are octets. Joined as they are, the octets would be encoded twice.
+sub _as_octets {
+  my $text = shift;
+  utf8::encode($text) if utf8::is_utf8($text);
+  return $text;
+}
+
 =head2 escape_for_script_context( $json )
 
 Makes a JSON string safe to embed as a JavaScript literal inside an HTML
@@ -768,66 +888,29 @@ sub _tacacs_install_commands {
 =head2 tacacs_startup_warning
 
 Returns the warning the web application logs at startup when TACACS+ is
-configured but Authen::TacacsPlus cannot be loaded, otherwise undef.
+configured but Authen::TacacsPlus cannot be loaded, or is used with a server on
+another host, as the protocol does not protect its replies. Otherwise undef.
 
 =cut
 
 sub tacacs_startup_warning {
   return undef unless tacacs_configured();
-  my $advice = tacacs_unavailable() or return undef;
-  return "TACACS+ is configured, but $advice";
+  my $advice = tacacs_unavailable();
+  return "TACACS+ is configured, but $advice" if $advice;
+
+  my @remote = _tacacs_hosts_on_the_network() or return undef;
+  return sprintf 'TACACS+ does not protect its replies on the network. Use a protected'
+    .' path to %s, such as a tunnel (IPsec, WireGuard,'
+    .' stunnel), or use LDAP with verified certificates.', join(', ', @remote);
 }
 
-=head2 ldap_tls_startup_warnings
-
-Returns the warnings the web application logs at startup when LDAP uses
-StartTLS or ldaps:// and C<verify> is not set, one per path in use, otherwise
-an empty list.
-
-=cut
-
-sub ldap_tls_startup_warnings {
-  my $conf = setting('ldap');
-  return () unless ref {} eq ref $conf and ref [] eq ref $conf->{servers};
-
-  my $opts = ref {} eq ref $conf->{opts} ? $conf->{opts} : undef;
-  my $tls_opts = ref {} eq ref $conf->{tls_opts} ? $conf->{tls_opts} : undef;
-  return () if $opts and defined $opts->{verify};
-
-  my @ldaps = grep { _ldap_server_is_ldaps($_, $opts || {}) } @{ $conf->{servers} };
-  my $uses_starttls = $tls_opts && @ldaps < @{ $conf->{servers} };
-
-  my @warnings;
-  push @warnings, _ldap_tls_warning('StartTLS', 'tls_opts', $opts)
-    if $uses_starttls and not defined $tls_opts->{verify};
-  push @warnings, _ldap_tls_warning('ldaps:// servers', 'opts', $opts)
-    if @ldaps;
-  return @warnings;
-}
-
-sub _ldap_server_is_ldaps {
-  my ($server, $opts) = @_;
-  return lc $1 eq 'ldaps' if $server =~ m{^(\w+)://};
-  return lc($opts->{scheme} // '') eq 'ldaps';
-}
-
-sub _ldap_tls_warning {
-  my ($path, $cafile_key, $has_opts) = @_;
-  # a line indented under the shipped example's "tls_opts: {}" does not load
-  my $cafile_where = $cafile_key eq 'tls_opts'
-    ? 'tls_opts (written as tls_opts: on its own line, not tls_opts: {})'
-    : $cafile_key;
-  my ($check, $leave) = $has_opts
-    ? ('add the line "verify: require" under opts', 'add "verify: none" under opts instead')
-    : ('add an "opts:" line under ldap, then the line "verify: require" under it',
-       'add an "opts:" line under ldap, then "verify: none" under it instead');
-  return "LDAP server certificates are not checked for $path: the ldap setting"
-    . ' in deployment.yml has no verify under opts. A future Netdisco release'
-    . ' ships "verify: require" under opts, and a server whose certificate fails'
-    . " the check is then skipped. To check them now, $check, and"
-    . qq{ "cafile: /path/to/ca.pem" under $cafile_where if the server's CA is not}
-    . ' in the system CA store. To keep them unchecked and silence this'
-    . " warning, $leave.";
+# the setting is one list of options for Authen::TacacsPlus, or a list of them
+sub _tacacs_hosts_on_the_network {
+  my @servers = @{ setting('tacacs') };
+  @servers = ([@servers]) unless ref $servers[0];
+  my @hosts = map { my %options = @$_; $options{Host} }
+              grep { ref [] eq ref $_ and not @$_ % 2 } @servers;
+  return grep { defined and not m/^(?:localhost|127(?:\.[0-9]+){3}|::1)$/i } @hosts;
 }
 
 1;

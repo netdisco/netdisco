@@ -22,13 +22,21 @@ use lib 'xt/lib';
 use Test::Netdisco::Snapshot qw/render_template VIEW_ROOT/;
 
 # (template path relative to share/views, column's "data" key) that must
-# render as "escape".
+# render as "escape". A hidden column counts: DataTables fills its cell too.
 my @ESCAPED_COLUMNS = (
     [ 'ajax/report/apchanneldist.tt',       'channel' ],
     [ 'ajax/report/apradiochannelpower.tt', 'channel' ],
+    [ 'ajax/report/apradiochannelpower.tt', 'ip' ],
+    [ 'ajax/report/apradiochannelpower.tt', 'dns' ],
+    [ 'ajax/report/apradiochannelpower.tt', 'device_name' ],
     [ 'ajax/report/portvlanmismatch.tt',    'only_left_vlans' ],
     [ 'ajax/report/portvlanmismatch.tt',    'only_right_vlans' ],
     [ 'ajax/report/devicepoestatus.tt',     'module' ],
+    [ 'ajax/report/devicepoestatus.tt',     'ip' ],
+    [ 'ajax/report/devicepoestatus.tt',     'dns' ],
+    [ 'ajax/report/devicepoestatus.tt',     'name' ],
+    [ 'ajax/report/devicepoestatus.tt',     'model' ],
+    [ 'ajax/report/devicepoestatus.tt',     'location' ],
     [ 'ajax/search/port.tt',                'vlan_agg' ],
     [ 'ajax/search/port.tt',                'speed' ],
     [ 'ajax/search/port.tt',                'properties.remote_dns' ],
@@ -61,7 +69,7 @@ sub raw_literal_count {
     return scalar @hits;
 }
 
-subtest 'namedColumns__each_of_the_nine_audited__declares_escape' => sub {
+subtest 'namedColumns__each_audited__declares_escape' => sub {
     my %by_view;
     foreach my $pair (@ESCAPED_COLUMNS) {
         push @{ $by_view{ $pair->[0] } }, $pair->[1];

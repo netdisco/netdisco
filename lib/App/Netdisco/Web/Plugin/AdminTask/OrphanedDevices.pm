@@ -38,15 +38,17 @@ get '/ajax/content/admin/orphaned' => require_role admin => sub {
             next if exists $visited{$node};
 
             $current_graph++;
+            $visited{$node} = $current_graph;
             @to_visit = ($node);
             while (@to_visit) {
                 my $node_to_visit = shift @to_visit;
 
-                $visited{$node_to_visit} = $current_graph;
-
-                push @to_visit,
-                    grep { !exists $visited{$_} }
-                    @{ $tree{$node_to_visit}->{'links'} };
+                # marked when queued, so that each node is queued once
+                foreach my $link ( @{ $tree{$node_to_visit}->{'links'} } ) {
+                    next if exists $visited{$link};
+                    $visited{$link} = $current_graph;
+                    push @to_visit, $link;
+                }
             }
         }
 

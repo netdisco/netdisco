@@ -516,6 +516,10 @@ sub _port_rows {
           },
         )} $vlans->all };
     }
+    else {
+        # the templates need a plain hash here
+        $vlans = {};
+    }
 
     if (param('p_vlan_names')) {
         $set = $set->search({}, {

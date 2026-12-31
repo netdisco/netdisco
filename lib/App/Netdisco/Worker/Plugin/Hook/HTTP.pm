@@ -16,7 +16,11 @@ register_worker({ phase => 'main' }, sub {
 
   my $event_data  = $extra->{'event_data'};
   my $action_conf = $extra->{'action_conf'};
-  $action_conf->{'body'} ||= to_json($event_data);
+  if (!$action_conf->{'body'}) {
+    # only a body from the config is a template: event data is sent as it is
+    $action_conf->{'body'} = to_json($event_data);
+    $action_conf->{'body_is_template'} = 0;
+  }
 
   return Status->error('missing url parameter to http Hook')
     if !defined $action_conf->{'url'};
@@ -43,6 +47,15 @@ register_worker({ phase => 'main' }, sub {
   $tt->process(\$orig_url, $event_data, \$url)
     if $action_conf->{'url_is_template'};
   $url ||= $orig_url;
+
+  # the fields are text that the device sets
+  $url =~ s/\A\s+|(?<!\s)\s+\z//g;
+  return Status->error('missing url parameter to http Hook') if !length $url;
+  return Status->error('http Hook was not sent: after its template was filled in,'
+    .' the url holds a space or a control character. Check the url for a space'
+    .' or an unfinished [% %], and write a field that can hold one with the uri'
+    .' filter, as in [% name | uri %]')
+    if $url =~ m/[\x00-\x20\x7F]/;
 
   my ($orig_body, $body) = ($action_conf->{'body'} , undef);
   $action_conf->{'body_is_template'} ||= 1

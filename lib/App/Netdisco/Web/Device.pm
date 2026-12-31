@@ -8,7 +8,7 @@ use Dancer::Plugin::Auth::Extensible;
 use URI ();
 use URL::Encode 'url_params_mixed';
 use App::Netdisco::Util::Device 'match_to_setting';
-use App::Netdisco::Util::Web qw/device_display_name/;
+use App::Netdisco::Util::Web qw/add_query_params device_display_name/;
 
 # build view settings for port connected nodes and devices
 set('connected_properties' => [
@@ -56,9 +56,7 @@ hook 'before_template' => sub {
 
   # update cookie from params we just recieved in form submit
   my $uri = URI->new();
-  foreach my $key (keys %{ $defaults }) {
-    $uri->query_param($key => param($key));
-  }
+  add_query_params($uri, map {($_ => param($_))} keys %{ $defaults });
   cookie('nd_ports-form' => $uri->query(), expires => '365 days');
 };
 

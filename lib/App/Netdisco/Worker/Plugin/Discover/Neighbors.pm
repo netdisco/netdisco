@@ -7,7 +7,7 @@ use aliased 'App::Netdisco::Worker::Status';
 use App::Netdisco::Transport::SNMP ();
 use App::Netdisco::Util::Device qw/get_device is_discoverable match_to_setting/;
 use App::Netdisco::Util::Permission 'acl_matches';
-use App::Netdisco::JobQueue 'jq_insert';
+use App::Netdisco::Util::DiscoverQueue 'queue_neighbor';
 use Dancer::Plugin::DBIC 'schema';
 use List::Util 'pairs';
 use NetAddr::IP::Lite ();
@@ -89,11 +89,8 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
       # risk of things going wrong...?
       # https://quickview.cloudapps.cisco.com/quickview/bug/CSCur12254
 
-      jq_insert({
-        device => $ip,
-        action => 'discover',
-        ($remote_id ? (device_key => $remote_id) : ()),
-      });
+      queue_neighbor($device, $ip, ($remote_id ? { device_key => $remote_id } : {}))
+        or next;
 
       vars->{'queued'}->{$ip} = true;
       debug sprintf ' [%s] queue - queued %s for discovery (ID: [%s])',
