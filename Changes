@@ -4,6 +4,8 @@
 
   * #1911 remove the temporary copies of share/ that two tests left behind
   * #1912 comment out the sample worklet that looks up an outside host
+  * #1899 don't show the script error toast for the browser's ResizeObserver loop
+    notice
   * #1914 start workers for plain AUTO and count running jobs in queue status
   * #1916 show VLANs in Port search by VLAN, and fix its CSV columns
 
