@@ -49,7 +49,11 @@ swagger_path {
     : {};
 
   my $queued  = try { $rs->search({ status => 'queued'  })->count } catch { 0 };
-  my $running = try { $rs->search({ status => 'running' })->count } catch { 0 };
+  # no job has the status 'running': a job a backend has taken stays 'queued'
+  # with that backend set (jq_lock), which is what /metrics counts as running
+  my $running = try {
+    $rs->search({ status => 'queued', backend => { '!=' => undef } })->count;
+  } catch { 0 };
   my $done    = try { $rs->search({ status => 'done',  %$since_filter })->count } catch { 0 };
   my $failed  = try { $rs->search({ status => 'error', %$since_filter })->count } catch { 0 };
 
