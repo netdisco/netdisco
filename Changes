@@ -6,6 +6,7 @@
   * #1912 comment out the sample worklet that looks up an outside host
   * #1899 don't show the script error toast for the browser's ResizeObserver loop
     notice
+  * #1901 show the Wireless Client icon for wireless nodes on the Ports tab
   * #1914 start workers for plain AUTO and count running jobs in queue status
   * #1916 show VLANs in Port search by VLAN, and fix its CSV columns
 
