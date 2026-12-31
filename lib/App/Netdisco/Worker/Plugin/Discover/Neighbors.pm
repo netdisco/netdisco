@@ -343,7 +343,8 @@ sub store_neighbors {
           manual_topo => \"false",
       })->discard_changes();
       $written{$port} = 1;
-      push @lag_members, [$portrow, $remote_ip] if defined $portrow->slave_of;
+      push @lag_members, [$portrow, $remote_ip]
+        if defined $portrow->slave_of and $portrow->slave_of ne $port;
   }
 
   # On ExtremeXOS the LAG master is itself a physical port with its own LLDP
@@ -351,7 +352,7 @@ sub store_neighbors {
   # member's neighbor onto it replaced the master's own, depending only on
   # which entry the loop reached last, so masters are filled after the loop
   # and only when they got no neighbor of their own. A Port-Channel master
-  # never has an entry of its own, so it is still filled from its members.
+  # rarely has an entry of its own, so it is still filled from its members.
   my %own_neighbor = %written;
 
   foreach my $member (@lag_members) {
@@ -372,8 +373,17 @@ sub store_neighbors {
         port => $portrow->slave_of
       });
 
+      if ($master and $master->manual_topo) {
+          debug sprintf ' [%s] neigh - LAG master %s has manually defined topology',
+            $device->ip, $master->port;
+          next;
+      }
+
+      # SNMP::Info lists an XOS master as a member of its own LAG, so a master
+      # whose slave_of is itself is still a master
       if ($peer_device and $peer_device->in_storage and $master
-          and not ($portrow->is_master or defined $master->slave_of)) {
+          and not ($portrow->is_master
+            or ($master->slave_of || $master->port) ne $master->port)) {
 
           my $peer_port = schema('netdisco')->resultset('DevicePort')->single({
             ip   => $peer_device->ip,
