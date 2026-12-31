@@ -289,4 +289,58 @@ is(acl_matches($dp,'!cf:foo:'), 0, '#1348 missing cf cannot match if neg is set'
   is_deeply(\@got, [0, 1, 0], 'a group cycle matches only its own rules');
 }
 
+sub answer { return App::Netdisco::Util::Permission::check_acl(@_) ? 1 : 0 }
+
+# a negated range matches the addresses outside it
+foreach my $case (
+  ['10.0.0.7',   '!10.0.0.5-10',       0, 'inside'],
+  ['10.0.0.5',   '!10.0.0.5-10',       0, 'first of'],
+  ['10.0.0.10',  '!10.0.0.5-10',       0, 'last of'],
+  ['10.0.0.11',  '!10.0.0.5-10',       1, 'outside'],
+  ['10.0.0.7',   '10.0.0.5-10',        1, 'inside, not negated'],
+  ['10.0.0.11',  '10.0.0.5-10',        0, 'outside, not negated'],
+  ['2001:db8::b', '!2001:db8::a-f',    0, 'inside, IPv6'],
+  ['2001:db8::1f', '!2001:db8::a-f',   1, 'outside, IPv6'],
+  ['2001:db8::b', '2001:db8::a-f',     1, 'inside, IPv6, not negated'],
+) {
+  my ($address, $rule, $want, $what) = @$case;
+  is(answer($address, [$rule]), $want, "checkAcl__address_${what}_range__$rule");
+  is(answer($address, ['op:and', $rule]), $want, "the same with op:and");
+}
+is(answer('10.0.0.7', ['op:and', '10.0.0.0/8', '!10.0.0.5-10']), 0,
+  'checkAcl__prefix_and_negated_range__address_in_both_does_not_match');
+is(answer('10.0.0.9', ['op:and', '10.0.0.0/8', '!2001:db8::a-f']), 1,
+  'checkAcl__negated_range_of_the_other_family__is_satisfied');
+
+# alternatives name whole values
+is(answer({port => $_}, ['port:Gi1/0/1|Gi1/0/2']), 1, "checkAcl__alternatives__match_$_")
+  for qw{Gi1/0/1 Gi1/0/2};
+is(answer({port => $_}, ['port:Gi1/0/1|Gi1/0/2']), 0, "checkAcl__alternatives__do_not_match_$_")
+  for qw{Gi1/0/10 TenGi1/0/2};
+is(answer({custom_fields => '{"role":"edge2"}'}, ['cf:role:edge|core']), 0,
+  'checkAcl__alternatives_for_a_custom_field__do_not_match_a_longer_value');
+
+# IPv4-mapped IPv6
+foreach my $address ('::ffff:192.0.2.5', '::ffff:c000:205') {
+  is(answer($address, [$_]), 1, "checkAcl__${address}__matches_$_")
+    for '192.0.2.0/24', '192.0.2.5', '192.0.2.1-9', '::ffff:0:0/96', '::/0';
+  is(answer($address, [$_]), 0, "checkAcl__${address}__does_not_match_$_")
+    for '198.51.100.0/24', '192.0.2.6-9', '!192.0.2.0/24';
+}
+is(answer('::1', ['0.0.0.0/0']), 0, 'checkAcl__other_ipv6__is_not_read_as_ipv4');
+
+# a rule names the whole value, to its last character
+{ package RowWithLocation; sub location { return "dc1\n" } }
+my %ends_in_newline = (
+  custom_field    => [{custom_fields => '{"site":"dc1\n"}'}, 'cf:site:dc1'],
+  row_property    => [(bless {}, 'RowWithLocation'),         'location:dc1'],
+  hash_property   => [{location => "dc1\n"},                 'location:dc1'],
+);
+foreach my $kind (sort keys %ends_in_newline) {
+  my ($thing, $rule) = @{ $ends_in_newline{$kind} };
+  is(answer($thing, [$rule]), 0, "checkAcl__${kind}_ending_in_a_newline__does_not_match");
+  is(answer($thing, ["!$rule"]), 1, "checkAcl__${kind}_ending_in_a_newline__matches_the_negated_rule");
+}
+is(answer({location => 'dc1'}, ['location:dc1']), 1, 'checkAcl__hash_property_with_the_exact_value__matches');
+
 done_testing;

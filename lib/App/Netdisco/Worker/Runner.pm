@@ -6,6 +6,7 @@ use Dancer::Plugin::DBIC 'schema';
 use App::Netdisco::Util::CustomFields;
 use App::Netdisco::Transport::Python ();
 use App::Netdisco::Util::Device 'get_device';
+use App::Netdisco::Util::Worker 'strip_bind_values';
 use App::Netdisco::Util::SNMPText 'reset_snmp_charsets_cache';
 use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only/;
 use aliased 'App::Netdisco::Worker::Status';
@@ -22,7 +23,13 @@ use Moo::Role;
 use namespace::clean;
 
 with 'App::Netdisco::Worker::Loader';
+# all of device_auth while a job runs, as the setting then holds only what suits
+# the device of the job
+our $UNREDUCED_DEVICE_AUTH;
+
 has 'job' => ( is => 'rw' );
+has 'deadline' => ( is => 'rw' );
+has 'timed_out' => ( is => 'rw' );
 
 # mixin code to run workers loaded via plugins
 sub run {
@@ -57,6 +64,8 @@ sub run {
 
   my @newdeviceauthconf = ();
   my @deviceauthconf = @{ dclone (setting('device_auth') || []) };
+
+  local $UNREDUCED_DEVICE_AUTH = \@deviceauthconf;
 
   # reduce device_auth by only/no and device_auth_tag_hint
   if (ref $job->device) {
@@ -109,7 +118,8 @@ sub run {
 
   if ($maxtime) {
     debug sprintf '%s: running with timeout %ss', $job->action, $maxtime;
-    if (timeout_call($maxtime, $runner, ($self, $job))) {
+    $self->deadline(time + $maxtime);
+    if (timeout_call($maxtime, $runner, ($self, $job)) or $self->timed_out) {
       debug sprintf '%s: timed out!', $job->action;
       $job->add_status( Status->error("job timed out after $maxtime sec") );
     }
@@ -132,6 +142,10 @@ sub run_workers {
   $job->enter_phase($phase);
 
   foreach my $worker (@{ $self->$set }) {
+    # also when a worker caught the timeout
+    $self->timed_out(1) if $self->deadline and time >= $self->deadline;
+    last if $self->timed_out;
+
     try { $job->add_status( $worker->($job) ) }
     catch {
       # the job timeout ends the job; recorded as one worker's error, the
@@ -140,8 +154,14 @@ sub run_workers {
 
       # stringify: DBIx::Class dies with an object, and jq_complete stores
       # the job's log only when it is a plain string
-      my $error = "$_";
+      my $error = strip_bind_values("$_");
       debug "-> $error" if $error;
+
+      # the timeout itself, which run() reports
+      if ($self->deadline and time >= $self->deadline) {
+        $self->timed_out(1);
+        return;
+      }
       $job->add_status( Status->error($error) );
     };
   }

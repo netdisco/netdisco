@@ -310,7 +310,9 @@ sub search_by_field {
     # this is a bit of an inelegant trick to catch junk data entry,
     # whilst avoiding returning *all* entries in the table
     if ($p->{ip} and 'NetAddr::IP::Lite' ne ref $p->{ip}) {
-      $p->{ip} = ( NetAddr::IP::Lite->new($p->{ip})
+      # (names are matched as text, and not looked up)
+      $p->{ip} = ( ($p->{ip} =~ m{\A(?:[0-9./-]+|[0-9a-f./-]*:[0-9a-f:./-]*)\z}i
+                    and NetAddr::IP::Lite->new($p->{ip}))
         || NetAddr::IP::Lite->new('255.255.255.255') );
     }
 

@@ -52,7 +52,7 @@ get '/ajax/content/search/port' => require_login sub {
 
     if ($q =~ m/^[0-9]+$/ and $q < 4096) {
         $rs = schema(vars->{'tenant'})->resultset('DevicePort')
-                ->columns( [qw/ ip port name up up_admin speed /] )->search({
+                ->columns( [qw/ ip port name descr up up_admin speed properties.remote_dns /] )->search({
                   "port_vlans.vlan" => $q,
                   ( param('uplink') ? () : (-or => [
                     {-not_bool => "properties.remote_is_discoverable"},
@@ -62,8 +62,12 @@ get '/ajax/content/search/port' => require_login sub {
                     ]}
                   ]) ),
                   ( param('ethernet') ? ("me.type" => 'ethernetCsmacd') : () ),
-                },{ '+columns' => [qw/ device.dns device.name port_vlans.vlan /],
-                    join       => [qw/ properties port_vlans device /]
+                },{ '+columns' => [qw/ device.dns device.name port_vlans.vlan /, {vlan_agg => q{array_to_string(array_agg(port_vlans_2.vlan ORDER BY port_vlans_2.vlan), ', ')}} ],
+                    # port_vlans finds the ports in this VLAN. The second join of
+                    # it, which DBIx::Class names port_vlans_2, brings every VLAN
+                    # on those ports for the VLANs column, as the name search shows
+                    join       => [qw/ properties port_vlans port_vlans device /],
+                    group_by => [qw/me.ip me.port me.name me.descr me.up me.up_admin me.speed device.dns device.name device.last_discover device.uptime properties.remote_dns port_vlans.vlan/],
                 }
                 )->with_times;
     }
@@ -77,7 +81,7 @@ get '/ajax/content/search/port' => require_login sub {
             or ($mac->as_ieee !~ m/^$RE{net}{MAC}$/i)));
 
         $rs = schema(vars->{'tenant'})->resultset('DevicePort')
-                                ->columns( [qw/ ip port name up up_admin speed properties.remote_dns /] )
+                                ->columns( [qw/ ip port name descr up up_admin speed properties.remote_dns /] )
                                 ->search({
               -and => [
                 -or => [
@@ -106,9 +110,9 @@ get '/ajax/content/search/port' => require_login sub {
                 ( param('ethernet') ? ("me.type" => 'ethernetCsmacd') : () ),
               ]
             },
-            {   '+columns' => [qw/ device.dns device.name /, {vlan_agg => q{array_to_string(array_agg(port_vlans.vlan), ', ')}} ],
+            {   '+columns' => [qw/ device.dns device.name /, {vlan_agg => q{array_to_string(array_agg(port_vlans.vlan ORDER BY port_vlans.vlan), ', ')}} ],
                 join       => [qw/ properties port_vlans device /],
-                group_by => [qw/me.ip me.port me.name me.up me.up_admin me.speed device.dns device.name device.last_discover device.uptime properties.remote_dns/],
+                group_by => [qw/me.ip me.port me.name me.descr me.up me.up_admin me.speed device.dns device.name device.last_discover device.uptime properties.remote_dns/],
             }
             )->with_times;
     }

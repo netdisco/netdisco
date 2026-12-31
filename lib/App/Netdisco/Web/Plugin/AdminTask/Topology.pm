@@ -6,6 +6,7 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
+use App::Netdisco::Util::DNS 'is_address_text';
 use App::Netdisco::Util::Device 'get_device';
 use App::Netdisco::Util::Port qw/port_acl_check port_acl_by_role_check/;
 
@@ -30,6 +31,9 @@ sub _topology_ok {
 }
 
 sub _sanity_ok {
+    # addresses only, and no host names
+    return 0 unless is_address_text(param('dev1')) and is_address_text(param('dev2'));
+
     my $dev1 = NetAddr::IP::Lite->new(param('dev1'));
     return 0 unless ($dev1 and $dev1->addr ne '0.0.0.0');
 
@@ -139,6 +143,9 @@ ajax '/ajax/control/admin/topology/del' => require_any_role [qw(admin port_contr
     # the portctl_uplinks guard. DBI reports "no rows" as the true "0E0"
     return '' unless 0 + ($gone || 0);
 
+    # discover sets is_uplink again if this is an uplink, so leave it until then
+    my $keep_uplink = not (user_has_role('admin') or setting('portctl_uplinks'));
+
     # re-set remote device details in affected ports
     # could fail for bad device or port names
     try {
@@ -158,7 +165,7 @@ ajax '/ajax/control/admin/topology/del' => require_any_role [qw(admin port_contr
               remote_port => undef,
               remote_type => undef,
               remote_id   => undef,
-              is_uplink   => \"false",
+              ($keep_uplink ? () : (is_uplink => \"false")),
               manual_topo => \"false",
             });
 
@@ -170,7 +177,7 @@ ajax '/ajax/control/admin/topology/del' => require_any_role [qw(admin port_contr
               remote_port => undef,
               remote_type => undef,
               remote_id   => undef,
-              is_uplink   => \"false",
+              ($keep_uplink ? () : (is_uplink => \"false")),
               manual_topo => \"false",
             });
         });

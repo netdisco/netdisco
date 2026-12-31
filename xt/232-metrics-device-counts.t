@@ -59,7 +59,7 @@ my $why = $@;
 
 test_psgi $app, sub {
   my $cb = shift;
-  setting('metrics_allow' => []);
+  setting('metrics_allow' => ['127.0.0.1']);
   setting('metrics_token' => '');
 
   my $body = $cb->(GET '/xt-metrics')->content;

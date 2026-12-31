@@ -36,9 +36,22 @@ trust_x_remote_user: false
 validate_remote_user: false
 api_token_lifetime: 3600
 allow_permanent_tokens: false
+login_failure_limits:
+  minutes: 15
+  per_address: 10
+  per_account: 100
+# megabytes, 0 is no limit
+request_size_limits:
+  default: 4
+  api: 32
 tacacs: {}
-radius: {}
-ldap: {}
+radius:
+  # refuse a reply that has no Message-Authenticator
+  require_message_authenticator: true
+ldap:
+  opts:
+    # check the certificate of the server, for ldaps:// and StartTLS
+    verify: require
 #  servers: []
 #  user_string: 'MYDOMAIN\%USER%'
 #  base: ""
@@ -46,7 +59,6 @@ ldap: {}
 #  proxy_pass: ""
 #  opts:
 #    debug: 3
-#    verify: require
 #  # tls_opts turns StartTLS on. "{}" means no options; to set one, write
 #  # "tls_opts:" alone and indent it beneath (a line under "{}" will not load):
 #  #   tls_opts:
@@ -691,6 +703,9 @@ bulkwalk_no: []
 bulkwalk_repeaters: 20
 nonincreasing: false
 snmpver: 3
+# megabytes in the reply to one command, 0 is no limit. platforms that work in
+# a terminal session instead have only their timeouts and workers.memory_limit
+ssh_reply_limit: 64
 snmptimeout: 3000000
 snmp_fast_connect_timeout: 200000
 snmpretries: 2
@@ -777,6 +792,8 @@ store_wireless_clients: true
 skip_neighbors: []
 neighbor_no_type: []
 queue_neighbors: true
+# new neighbors queued from one device each time it is discovered, 0 is no limit
+neighbor_queue_limit: 500
 discover_neighbors: true
 discover_routed_neighbors: true
 skip_modules: []
@@ -822,6 +839,8 @@ workers:
   # reserve workers for some actions, as { name: { tasks: N, actions: [...] } }
   queues: {}
   timeout: 600
+  # megabytes of memory (address space) for each backend process, 0 is no limit
+  memory_limit: 2048
   sleep_time: 1
   min_runtime: 0
   max_deferrals: 10
@@ -890,6 +909,8 @@ job_targets_prefix:
   - pingsweep
 
 enable_nonadmin_actions: true
+# waiting jobs for each user without the admin role, 0 is no limit
+nonadmin_job_limit: 100
 nonadmin_actions:
   - discover
   - arpnip
@@ -898,12 +919,12 @@ nonadmin_actions:
 
 enable_python_worklets: true
 python_worker_plugins:
-  - 'discover.nexthopneighbors.main.cli.juniper_junos':
-      only: 'route-server.ip.att.net'
   - 'expire.early'
   - 'linter.main'
   - 'stats.early'
 
+#  - 'discover.nexthopneighbors.main.cli.juniper_junos':
+#      only: 'route-server.ip.att.net'
 #  - 'arpnip.check'
 #  - 'arpnip.nodes.early'
 #  - 'arpnip.nodes.main': ['direct', 'cli', 'snmp']
@@ -973,6 +994,7 @@ worker_plugins:
   - 'Nbtwalk'
   - 'NodeMonitor'
   - 'Noop'
+  - 'Password'
   - 'PingSweep'
   - 'PortControl'
   - 'PortName'
@@ -1103,14 +1125,19 @@ plugins:
 session: 'cookie'
 session_cookie_key: 'this_will_be_overridden_on_webapp_startup'
 session_same_site: 'Lax'
+# auto: only over HTTPS
+session_secure: auto
+# time without use, 0 is no limit
+session_expires: '24 hours'
 template: 'netdisco_template_toolkit'
 route_cache: true
 appname: 'Netdisco'
 behind_proxy: false
-# proxies whose X-Forwarded-For is believed; usual ACL forms
+# proxies whose X-Forwarded-For and (with trust_x_remote_user) X-REMOTE_USER
+# are believed; usual ACL forms
 trusted_proxies:
   - '127.0.0.1'
   - '::1'
 compress_responses: true
 HTTP-Header-X-Frame-Options: 'DENY'
-HTTP-Header-Content-Security-Policy: 'frame-ancestors none;'
+HTTP-Header-Content-Security-Policy: "frame-ancestors 'none'"

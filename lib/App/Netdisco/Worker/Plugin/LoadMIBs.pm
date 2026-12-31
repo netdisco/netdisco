@@ -10,10 +10,17 @@ use Storable 'thaw';
 use MIME::Base64 qw/encode_base64 decode_base64/;
 use File::Spec::Functions qw(catfile catdir);
 use File::Slurper qw(read_lines write_text);
-use Archive::Extract;
+use IO::Uncompress::Gunzip '$GunzipError';
+use Try::Tiny;
 
 use App::Netdisco::Util::Device 'get_device';
 use App::Netdisco::Util::Snapshot 'make_snmpwalk_browsable';
+
+# The object table file in netdisco-mibs holds these two statements, then the
+# rows and a closing "\.". A file that starts in any other way is refused.
+my $DELETE_OBJECTS = 'DELETE FROM "snmp_object"';
+my $COPY_OBJECTS = 'COPY snmp_object (oid, oid_parts, mib, leaf, "type",'
+  .' "access", "index", num_children, status, enum, descr) FROM stdin';
 
 register_worker({ phase => 'main' }, sub {
   my ($job, $workerconf) = @_;
@@ -24,15 +31,18 @@ register_worker({ phase => 'main' }, sub {
   return Status->error(sprintf 'cannot find file: "%s"', $objects)
     unless (-f $objects and -s $objects);
 
-  my $ae = Archive::Extract->new( archive => $objects );
-  return Status->error(sprintf 'is not a gzip file: "%s"', $objects)
-    unless $ae->is_gz;
+  my ($has_objects, $problem);
+  try { $has_objects = !!_open_objects($objects) } catch { $problem = $_ };
+  return Status->error(sprintf 'is not the netdisco-mibs object table: "%s"', $objects)
+    unless $has_objects or $problem;
 
   my $obj_count_pre = schema(vars->{'tenant'})->resultset('SNMPObject')->count();
   debug sprintf 'loadmibs - current object cache size: %s', $obj_count_pre;
   debug 'loadmibs - loading netdisco-mibs object cache';
-  my $gzip = $ae->bin_gzip;
-  system(qq{$gzip -d -c '$objects' | psql -X -v ON_ERROR_STOP=0 -v ON_ERROR_ROLLBACK=on -q});
+  try { _replace_objects($objects) if $has_objects } catch { $problem = $_ };
+  # Not the job's result: the snapshots below do not depend on this load. Logged
+  # as an error because a git clone without git-lfs has a text file here.
+  error sprintf 'loadmibs - failed to load "%s": %s', $objects, $problem if $problem;
   my $obj_count_post = schema(vars->{'tenant'})->resultset('SNMPObject')->count();
   debug sprintf 'loadmibs - new object cache size: %s', $obj_count_post;
 
@@ -78,6 +88,70 @@ register_worker({ phase => 'main' }, sub {
 
   return Status->done('Loaded MIBs');
 });
+
+# Reads past the two statements, so that the first row is next. Returns nothing
+# if the file starts with anything else, and dies if it cannot be decompressed.
+sub _open_objects {
+  my $objects = shift;
+
+  open my $fh, '<:raw', $objects or die "cannot open the file: $!\n";
+  my $bundle = IO::Uncompress::Gunzip->new($fh,
+    MultiStream => 1, Transparent => 0) or die "$GunzipError\n";
+
+  foreach my $statement ($DELETE_OBJECTS, $COPY_OBJECTS) {
+    my $line = _next_line($bundle);
+    return unless defined $line and $line eq "${statement};\n";
+  }
+
+  return $bundle;
+}
+
+# getline returns undef for a damaged file as well as at the end of a whole one
+sub _next_line {
+  my $bundle = shift;
+  my $line = $bundle->getline;
+  die $bundle->error ."\n" if not defined $line and $bundle->error;
+  return $line;
+}
+
+# only the rows come from the file
+sub _replace_objects {
+  my $objects = shift;
+  my $schema = schema('netdisco');
+
+  $schema->storage->dbh_do(sub { $_[1]->do($DELETE_OBJECTS) });
+
+  # A COPY can be ended but not cancelled, so its transaction is what drops the
+  # rows already sent when the file turns out to be damaged.
+  $schema->txn_do(sub {
+    # opened here because txn_do starts again after a lost connection
+    my $bundle = _open_objects($objects) or die "the file has changed\n";
+
+    $schema->storage->dbh_do(sub {
+      my ($storage, $dbh) = @_;
+      $dbh->do($COPY_OBJECTS);
+
+      my $problem;
+      try { _send_rows($bundle, $dbh) } catch { $problem = $_ };
+
+      # the connection takes no other statement until the COPY has ended
+      $dbh->pg_putcopyend;
+      die $problem if $problem;
+    });
+  });
+}
+
+sub _send_rows {
+  my ($bundle, $dbh) = @_;
+
+  while (defined( my $row = _next_line($bundle) )) {
+    return if $row =~ m/\A\\\.\n?\z/;
+
+    # DBD::Pg encodes the row itself, so it needs characters and not bytes
+    utf8::decode($row) or die "the file is not valid UTF-8\n";
+    $dbh->pg_putcopydata($row);
+  }
+}
 
 true;
 

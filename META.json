@@ -51,9 +51,10 @@
             "App::local::lib::helper" : "0.07",
             "Archive::Extract" : "0",
             "Archive::Tar" : "3.10",
-            "Authen::Radius" : "0",
+            "Authen::Radius" : "0.37",
             "CGI::Expand" : "2.05",
             "Capture::Tiny" : "0.24",
+            "Clone" : "0.53",
             "Command::Runner" : "0",
             "Compress::Raw::Bzip2" : "2.031",
             "Compress::Raw::Zlib" : "2.220",
@@ -84,7 +85,7 @@
             "Encode" : "3.12",
             "Expect" : "0",
             "ExtUtils::MakeMaker" : "7.22",
-            "File::Path" : "2.13",
+            "File::Path" : "2.21",
             "File::ShareDir" : "1.03",
             "File::Slurper" : "0.009",
             "File::Spec::Functions" : "3.75",
@@ -108,13 +109,13 @@
             "List::Util" : "1.70",
             "MCE" : "1.866",
             "MIME::Base64" : "3.13",
-            "Module::Load" : "0.32",
+            "Module::Load" : "0.40",
             "Module::Load::Conditional" : "0.66",
             "Module::Metadata" : "1.000015",
             "Moo" : "1.001000",
             "Net::DNS" : "1.58",
             "Net::Domain" : "3.17",
-            "Net::LDAP" : "0",
+            "Net::LDAP" : "0.68",
             "Net::OpenSSH" : "0",
             "Net::Ping" : "2.75",
             "Net::Ping::External" : "0.15",
@@ -136,7 +137,7 @@
             "Regexp::Common" : "2017060201",
             "Regexp::Common::net::CIDR" : "0",
             "Role::Tiny" : "1.002005",
-            "SNMP::Info" : "3.985006",
+            "SNMP::Info" : "3.986000",
             "SQL::Abstract" : "2.000003",
             "SQL::Translator" : "0.11024",
             "Safe" : "2.27",
@@ -152,7 +153,7 @@
             "String::Util" : "1.36",
             "Sub::Util" : "1.40",
             "Sys::SigAction" : "0.24",
-            "Template" : "3.103",
+            "Template" : "3.107",
             "Template::AutoFilter" : "0",
             "Template::Plugin::CSV" : "0.04",
             "Template::Plugin::Number::Format" : "1.02",
@@ -161,7 +162,7 @@
             "Term::UI" : "0",
             "Text::CSV" : "2.04",
             "Text::CSV_XS" : "1.65",
-            "Time::Zone" : "2.36",
+            "Time::Zone" : "2.37",
             "Try::Tiny" : "0",
             "URI" : "5.36",
             "URI::Based" : "0",
@@ -186,13 +187,16 @@
    "provides" : {
       "App::Netdisco" : {
          "file" : "lib/App/Netdisco.pm",
-         "version" : "2.122001"
+         "version" : "2.123001"
       },
       "App::Netdisco::AnyEvent::Nbtstat" : {
          "file" : "lib/App/Netdisco/AnyEvent/Nbtstat.pm"
       },
       "App::Netdisco::Backend::Job" : {
          "file" : "lib/App/Netdisco/Backend/Job.pm"
+      },
+      "App::Netdisco::Backend::MemoryLimit" : {
+         "file" : "lib/App/Netdisco/Backend/MemoryLimit.pm"
       },
       "App::Netdisco::Backend::Queues" : {
          "file" : "lib/App/Netdisco/Backend/Queues.pm"
@@ -621,6 +625,9 @@
       "App::Netdisco::Transport::SSH" : {
          "file" : "lib/App/Netdisco/Transport/SSH.pm"
       },
+      "App::Netdisco::Transport::SSH::Session" : {
+         "file" : "lib/App/Netdisco/Transport/SSH/Session.pm"
+      },
       "App::Netdisco::Util::Configuration" : {
          "file" : "lib/App/Netdisco/Util/Configuration.pm"
       },
@@ -630,11 +637,17 @@
       "App::Netdisco::Util::DNS" : {
          "file" : "lib/App/Netdisco/Util/DNS.pm"
       },
+      "App::Netdisco::Util::DatabaseTLS" : {
+         "file" : "lib/App/Netdisco/Util/DatabaseTLS.pm"
+      },
       "App::Netdisco::Util::Device" : {
          "file" : "lib/App/Netdisco/Util/Device.pm"
       },
       "App::Netdisco::Util::DeviceAuth" : {
          "file" : "lib/App/Netdisco/Util/DeviceAuth.pm"
+      },
+      "App::Netdisco::Util::DiscoverQueue" : {
+         "file" : "lib/App/Netdisco/Util/DiscoverQueue.pm"
       },
       "App::Netdisco::Util::ExpandParams" : {
          "file" : "lib/App/Netdisco/Util/ExpandParams.pm"
@@ -698,6 +711,9 @@
       },
       "App::Netdisco::Util::Snapshot" : {
          "file" : "lib/App/Netdisco/Util/Snapshot.pm"
+      },
+      "App::Netdisco::Util::StartupWarnings" : {
+         "file" : "lib/App/Netdisco/Util/StartupWarnings.pm"
       },
       "App::Netdisco::Util::Statistics" : {
          "file" : "lib/App/Netdisco/Util/Statistics.pm"
@@ -936,6 +952,9 @@
       "App::Netdisco::Web::Report" : {
          "file" : "lib/App/Netdisco/Web/Report.pm"
       },
+      "App::Netdisco::Web::RequestLimit" : {
+         "file" : "lib/App/Netdisco/Web/RequestLimit.pm"
+      },
       "App::Netdisco::Web::Search" : {
          "file" : "lib/App/Netdisco/Web/Search.pm"
       },
@@ -1119,6 +1138,9 @@
       "App::Netdisco::Worker::Plugin::Noop" : {
          "file" : "lib/App/Netdisco/Worker/Plugin/Noop.pm"
       },
+      "App::Netdisco::Worker::Plugin::Password" : {
+         "file" : "lib/App/Netdisco/Worker/Plugin/Password.pm"
+      },
       "App::Netdisco::Worker::Plugin::PingSweep" : {
          "file" : "lib/App/Netdisco/Worker/Plugin/PingSweep.pm"
       },
@@ -1192,6 +1214,6 @@
       "x_IRC" : "irc://irc.libera.chat/#netdisco",
       "x_MailingList" : "https://lists.sourceforge.net/lists/listinfo/netdisco-users"
    },
-   "version" : "2.122001",
+   "version" : "2.123001",
    "x_serialization_backend" : "JSON::PP version 4.16"
 }

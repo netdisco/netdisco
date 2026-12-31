@@ -6,6 +6,7 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
+use App::Netdisco::Util::Web 'logged_client_address';
 
 register_report({
   tag => 'portlog',
@@ -34,7 +35,7 @@ ajax '/ajax/control/report/portlog/add' => require_login sub {
           reason => 'other',
           log => param('log'),
           username => session('logged_in_user'),
-          userip => request->remote_address,
+          userip => logged_client_address(),
           action => 'comment',
         });
     });

@@ -102,7 +102,7 @@ sub _with_datatables_order_clause {
     my @order = ();
 
     if ( defined $params->{'order'}{0} ) {
-        for ( my $i = 0; $i < (scalar keys %{$params->{'order'}}); $i++ ) {
+        foreach my $i ( _datatables_indexes( $params->{'order'} ) ) {
 
            # build direction, must be '-asc' or '-desc' (cf. SQL::Abstract)
            # we only get 'asc' or 'desc', so they have to be prefixed with '-'
@@ -124,6 +124,14 @@ sub _with_datatables_order_clause {
     return $rs;
 }
 
+# The list is taken before the loop starts, because reading an entry that the
+# request did not send adds it to the hash.
+
+sub _datatables_indexes {
+    my $entries = shift;
+    return sort { $a <=> $b } grep { m/\A(?:0|[1-9][0-9]{0,5})\z/ } keys %$entries;
+}
+
 # NOTE this does not match the built-in DataTables filtering which does it
 # word by word on any field.
 #
@@ -141,7 +149,7 @@ sub _with_datatables_where_clause {
         && $params->{'search'}{'value'} )
     {
         my $search_string = $params->{'search'}{'value'};
-        for ( my $i = 0; $i < (scalar keys %{$params->{'columns'}}); $i++ ) {
+        foreach my $i ( _datatables_indexes( $params->{'columns'} ) ) {
 
            # Iterate over each column and check if it is searchable.
            # If so, add a constraint to the where clause restricting the given

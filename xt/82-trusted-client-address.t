@@ -236,6 +236,86 @@ is trusted_for(
 
 setting('trusted_proxies' => []);
 
+# X-REMOTE_USER names a user without a password, so it is held to the same
+# list. Requests go through the real middlewares and before hook; only the user
+# lookup and roles are faked. With no roles, a signed-in user gets 403 and
+# anyone else 401, both before the route could need a database.
+{
+  package FakeUser;
+  sub new      { return bless { username => $_[1] }, $_[0] }
+  sub username { return $_[0]->{username} }
+}
+
+require App::Netdisco::Web::Auth::Provider::DBIC;
+my ($looked_up, @connects);
+
+{
+  no warnings qw/redefine once/;
+  *App::Netdisco::Web::Auth::Provider::DBIC::get_user_details =
+    sub { $looked_up = $_[1]; return FakeUser->new($_[1]) };
+  *App::Netdisco::Web::Auth::Provider::DBIC::get_user_roles = sub { return [] };
+  # these read the database when a user logs in, and on every request
+  *App::Netdisco::Web::AuthN::credential_stamp = sub { return '' };
+  *App::Netdisco::Web::ManagedConfig::load_managed_config = sub { return };
+  *DBI::connect = sub { push @connects, $_[1]; die "no database in this test\n" };
+}
+
+sub sign_in {
+  my ($remote_user, %env) = @_;
+  $looked_up = undef;
+  my $request = GET('/api/v1/queue/status',
+    'Accept' => 'application/json', 'X-REMOTE_USER' => $remote_user);
+  my $status = $app->($request->to_psgi(%env))->[0];
+  return [ $status, $looked_up ];
+}
+
+setting('logger' => 'capture');
+my $trap = Dancer::Logger::Capture->trap;
+
+setting('trust_x_remote_user' => 1);
+setting('trusted_proxies' => [$PEER]);
+
+is_deeply sign_in('someone', REMOTE_ADDR => $PEER), [403, 'someone'],
+  'xRemoteUser__a_trusted_peer__signs_the_user_in';
+
+is_deeply sign_in('someone@EXAMPLE.COM', REMOTE_ADDR => $PEER), [403, 'someone'],
+  'xRemoteUser__a_trusted_peer_and_a_realm__signs_the_user_in_without_the_realm';
+
+is_deeply sign_in('someone', REMOTE_ADDR => undef), [403, 'someone'],
+  'xRemoteUser__unix_socket_peer__is_a_loopback_proxy';
+
+is_deeply $trap->read, [],
+  'xRemoteUser__a_header_that_is_used__logs_nothing';
+
+is_deeply sign_in('someone', REMOTE_ADDR => $CLIENT), [401, undef],
+  'xRemoteUser__an_untrusted_peer__is_not_signed_in';
+
+like $trap->read->[0]->{message}, qr/trusted_proxies/,
+  'xRemoteUser__an_untrusted_peer__logs_the_setting_to_change';
+
+is_deeply sign_in('someone', REMOTE_ADDR => $CLIENT, HTTP_X_FORWARDED_FOR => $PEER),
+  [401, undef],
+  'xRemoteUser__an_untrusted_peer_forwarding_a_trusted_address__is_not_signed_in';
+
+is_deeply sign_in('someone@, other', REMOTE_ADDR => $PEER), [401, undef],
+  'xRemoteUser__a_repeated_header_from_a_trusted_peer__is_not_signed_in';
+
+setting('trusted_proxies' => []);
+
+is_deeply sign_in('someone', REMOTE_ADDR => $PEER), [401, undef],
+  'xRemoteUser__no_trusted_proxies__is_not_signed_in';
+
+setting('trust_x_remote_user' => 0);
+setting('trusted_proxies' => [$PEER]);
+
+is_deeply sign_in('someone', REMOTE_ADDR => $PEER), [401, undef],
+  'xRemoteUser__setting_is_off__is_not_signed_in';
+
+is_deeply \@connects, [],
+  'xRemoteUser__the_requests_above__open_no_database_connection';
+
+setting('trusted_proxies' => []);
+
 # Source assertions for what a request-level test cannot reach: the token_acl
 # check, and the middleware order, which moving one entry silently undoes.
 sub slurp {

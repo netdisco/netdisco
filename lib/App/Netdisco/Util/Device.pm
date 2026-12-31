@@ -3,6 +3,7 @@ package App::Netdisco::Util::Device;
 use Dancer qw/:syntax :script/;
 use Dancer::Plugin::DBIC 'schema';
 use App::Netdisco::Util::Permission qw/acl_matches acl_matches_only/;
+use App::Netdisco::Util::Web 'logged_client_address';
 
 use List::MoreUtils ();
 use File::Spec::Functions qw(catdir catfile);
@@ -16,6 +17,7 @@ our @EXPORT_OK = qw/
   get_device
   delete_device
   renumber_device
+  has_address
   match_to_setting
   is_discoverable is_discoverable_now
   is_arpnipable   is_arpnipable_now
@@ -134,7 +136,7 @@ sub renumber_device {
 
     schema(vars->{'tenant'})->resultset('UserLog')->create({
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => logged_client_address(),
       event => (sprintf "Renumber device %s to %s", $ip, $new_ip),
     });
 
@@ -142,6 +144,17 @@ sub renumber_device {
   });
 
   return $happy;
+}
+
+=head2 has_address( $device, $ip )
+
+True if the stored record of C<$device> lists C<$ip> among its addresses.
+
+=cut
+
+sub has_address {
+  my ($device, $ip) = @_;
+  return ($device->device_ips->search({ alias => $ip })->count ? 1 : 0);
 }
 
 =head2 match_to_setting( $type, $setting_name )

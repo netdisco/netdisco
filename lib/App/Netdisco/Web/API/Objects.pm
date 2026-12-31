@@ -6,10 +6,15 @@ use Dancer::Plugin::Swagger;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::JobQueue 'jq_insert';
+use App::Netdisco::Backend::Job;
+use App::Netdisco::Util::Web 'job_client_address';
 use Try::Tiny;
 use URI::Escape 'uri_unescape';
 
-sub _port_param { my $s = uri_unescape(shift // ''); $s =~ s/^\s+|\s+$//g; $s }
+# one end at a time
+sub _trimmed { my $s = shift; $s =~ s/^\s+//; $s =~ s/\s+$//; return $s }
+
+sub _port_param { return _trimmed( uri_unescape(shift // '') ) }
 
 # Node relations a caller may pull in alongside the node rows themselves.
 # The value says whether the relation yields a list. "oui" is deliberately
@@ -26,12 +31,14 @@ my %NODE_INCLUDES = (
 sub _node_includes {
   my $val = shift;
   return () unless defined $val and length $val;
-  my @asked = grep { length } map { s/^\s+|\s+$//gr } split /,/, $val;
+  my @asked = grep { length } map { _trimmed($_) } split /,/, $val;
   if (my @bad = grep { ! exists $NODE_INCLUDES{$_} } @asked) {
     send_error((sprintf 'Bad include "%s". Valid: %s',
       (join ',', @bad), (join ',', sort keys %NODE_INCLUDES)), 400);
   }
-  return @asked;
+  # each name once
+  my %seen;
+  return grep { ! $seen{$_}++ } @asked;
 }
 
 # TO_JSON returns own columns only, so fold in the requested relations here
@@ -400,13 +407,16 @@ swagger_path {
   ],
   responses => { default => {} },
 }, put '/api/v1/object/device/:ip/nodes' => require_role setting('defanged_api_admin') => sub {
+  my $refusal = App::Netdisco::Backend::Job->refused_overrides({
+    action => 'macsuck', subaction => request->body });
+  send_error($refusal, 403) if $refusal;
 
   jq_insert([{
     action => 'macsuck',
     device => params->{ip},
     subaction => request->body,
     username => session('logged_in_user'),
-    userip => request->remote_address,
+    userip => job_client_address(),
   }]);
 
   return to_json {};
@@ -486,13 +496,16 @@ swagger_path {
   ],
   responses => { default => {} },
 }, put '/api/v1/object/device/:ip/arps' => require_role setting('defanged_api_admin') => sub {
+  my $refusal = App::Netdisco::Backend::Job->refused_overrides({
+    action => 'arpnip', subaction => request->body });
+  send_error($refusal, 403) if $refusal;
 
   jq_insert([{
     action => 'arpnip',
     device => params->{ip},
     subaction => request->body,
     username => session('logged_in_user'),
-    userip => request->remote_address,
+    userip => job_client_address(),
   }]);
 
   return to_json {};

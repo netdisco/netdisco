@@ -464,11 +464,17 @@ sub renumber {
     device => $old_ip,
   })->delete;
 
-  $schema->resultset('AccessControlList')->search({
+  my $acls = $schema->resultset('AccessControlList')->search({
     rules => { '&&' => \[ 'ARRAY[?]', $old_ip ] }
   })->update({
     rules => \[ 'ARRAY_REPLACE(rules, ?, ?)', $old_ip, $new_ip ] 
   });
+
+  # as App::Netdisco::Util::ManagedConfig does, or running processes keep the
+  # old address in their copy
+  $schema->storage->dbh_do(sub {
+    $_[1]->do(q{UPDATE config_version SET version = version + 1 WHERE scope = 'acl'});
+  }) if $acls > 0;
 
   $device->update({
     ip  => $new_ip,

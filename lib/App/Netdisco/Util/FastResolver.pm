@@ -5,6 +5,7 @@ use warnings;
 use Dancer ':script';
 
 use AnyEvent::Loop;
+use AnyEvent;
 use AnyEvent::DNS;
 use App::Netdisco::Util::Permission 'acl_matches';
 
@@ -57,6 +58,7 @@ sub hostnames_resolve_async {
   my $done = AE::cv;
   $done->begin( sub { shift->send } );
 
+  my @lookups;
   IP: foreach my $hash_ref (@$ips) {
     my $ip = $hash_ref->{'ip'} || $hash_ref->{'alias'} || $hash_ref->{'device'};
     next IP if acl_matches($ip, $skip);
@@ -69,6 +71,15 @@ sub hostnames_resolve_async {
         }
     }
 
+    push @lookups, [$ip, $hash_ref];
+  }
+
+  # The lookups time out by the loop's clock, which is as old as the work done
+  # since the loop last ran, the address checks above included. On a stale
+  # clock a short timeout has passed before the first reply can arrive.
+  AnyEvent->now_update;
+  foreach my $lookup (@lookups) {
+    my ($ip, $hash_ref) = @$lookup;
     $done->begin;
     AnyEvent::DNS::reverse_lookup $ip,
             sub { $hash_ref->{'dns'} = shift; $done->end; };

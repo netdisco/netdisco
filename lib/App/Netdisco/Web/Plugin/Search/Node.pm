@@ -252,7 +252,8 @@ sub _search_node {
 
             # try DNS lookup as fallback
             if (not $using_wildcards and not $have_rows) {
-                my $resolved_ip = ipv4_from_hostname($node);
+                my $resolved_ip = ipv4_from_hostname($node,
+                  { retry => 2, retrans => 1, udp_timeout => 3, tcp_timeout => 3 });
 
                 if ($resolved_ip) {
                     $set = schema(vars->{'tenant'})->resultset('NodeIp')

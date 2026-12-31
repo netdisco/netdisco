@@ -28,6 +28,15 @@ sub _folded_name {
     return $name;
 }
 
+# the same as split /\s*,\s*/, in time proportional to the length
+sub _split_on_commas {
+    my @parts = split /,/, shift, -1;
+    s/\s+\z// for @parts[0 .. $#parts - 1];
+    s/\A\s+// for @parts[1 .. $#parts];
+    pop @parts while @parts and not length $parts[-1];
+    return @parts;
+}
+
 # resolve the caller's "fields" into a SELECT list, or nothing at all if it
 # names anything which is not a selectable Device column
 sub _requested_fields {
@@ -37,7 +46,7 @@ sub _requested_fields {
     my %canonical = map {(_folded_name($_) => $_)} @selectable, $AUTH_TAG_FIELD;
 
     my @asked = $fields eq 'all' ? @selectable
-              : $fields          ? split(/\s*,\s*/, $fields)
+              : $fields          ? _split_on_commas($fields)
               :                    @DEFAULT_FIELDS;
 
     my $want_tag = List::MoreUtils::any { $_ eq $AUTH_TAG_FIELD } @asked;
@@ -125,6 +134,23 @@ register_search_tab({
     ],
 });
 
+# the tags that device_auth has now
+sub _current_auth_tags {
+    return map {( $_->{tag} => 1 )}
+           grep { ref {} eq ref $_ and defined $_->{tag} and length $_->{tag} }
+           @{ setting('device_auth') || [] };
+}
+
+# only a tag that device_auth has now is shown
+sub _keep_current_auth_tags {
+    my %current = _current_auth_tags();
+    foreach my $row (@_) {
+        next unless defined $row->{device_auth_tag};
+        $row->{device_auth_tag} = undef unless $current{ $row->{device_auth_tag} };
+    }
+    return;
+}
+
 # device with various properties or a default match-all
 get '/ajax/content/search/device' => require_login sub {
     my $has_opt = List::MoreUtils::any { param($_) }
@@ -141,7 +167,9 @@ get '/ajax/content/search/device' => require_login sub {
     $rs_columns = $rs_columns->columns( $select->{columns} );
     $rs_columns = $rs_columns->search(undef, {
       join => 'community',
-      '+columns' => [{ device_auth_tag => 'community.snmp_auth_tag_read' }],
+      # not the tag of an entry that has only a community
+      '+columns' => [{ device_auth_tag =>
+        \'CASE WHEN community.snmp_auth_tag_read = me.snmp_comm THEN NULL ELSE community.snmp_auth_tag_read END' }],
     }) if $select->{want_tag};
 
     my $rs;
@@ -185,8 +213,9 @@ get '/ajax/content/search/device' => require_login sub {
     # deduplicate the results as no longer distinct after with_module_serials
     my %seen = ();
     @results = grep { ! $seen{$_->{ip}}++ } @results;
+    _keep_current_auth_tags(@results) if $select->{want_tag};
 
-    # flatten device serial, device chassis_id, and module serial(s), and deduplicate
+    # flatten device serial, device chassis_id, and module serial(s), and deduplicate
     map {$_->{module_serials} = [ List::MoreUtils::uniq
                                   sort
                                   grep {length}

@@ -133,6 +133,17 @@ function update_content(from, to) {
   htmx.trigger(to_form, 'submit');
 }
 
+/**
+ * Loads the pane of the tab a page opens on, by submitting that tab's sidebar
+ * form. The tab is only ever compared with an id.
+ * @param {string} tab the tag of the tab to load
+ * @returns {void}
+ */
+function nd_load_opening_tab(tab) {
+  var form = document.getElementById(tab + '_form');
+  if (form) { htmx.trigger(form, 'submit') }
+}
+
 // if any field in Search Options has content, highlight in green
 function device_form_state(field) {
   var with_val = form_inputs.filter(function (n) { return n.value != "" }).length;
@@ -926,6 +937,10 @@ document.addEventListener('DOMContentLoaded', function() {
   window.addEventListener('error', function (evt) {
     // a script from another origin reports only the bare "Script error."
     if (!evt.error && evt.message === 'Script error.') return;
+    // the browser's own notice that a ResizeObserver callback changed layout
+    // and some notifications wait for the next frame; nothing failed (the
+    // Neighbors map raises it), and the browser logs it already
+    if (!evt.error && /^ResizeObserver loop /.test(evt.message || '')) return;
     nd_report_script_error(evt.message, evt.error);
   });
   window.addEventListener('unhandledrejection', function (evt) {
@@ -1415,6 +1430,8 @@ document.addEventListener('DOMContentLoaded', function() {
             function (res) {
               // skip any error reporting for now
               // TODO: fix sanity_ok in Netdisco Web
+              if (res.status === 409) return ndToast.error('A ' + mode + ' of device ' + row.dataset.forDevice + ' is waiting already');
+              if (res.status === 429) return ndToast.error('Too many of your jobs are waiting. Try again once some have finished.');
               if (!res.ok) return ndToast.error('Failed to ' + mode + ' device ' + row.dataset.forDevice);
               ndToast.info('Requested ' + mode + ' for device ' + row.dataset.forDevice);
             },
@@ -1502,7 +1519,7 @@ document.addEventListener('DOMContentLoaded', function() {
       var submitEl = document.getElementById(active + '_submit');
       if (submitEl) submitEl.click();
     }
-    else htmx.trigger('#' + active + '_form', 'submit');
+    else nd_load_opening_tab(active);
   }
 
   // tenant change

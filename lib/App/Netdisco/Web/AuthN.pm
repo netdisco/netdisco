@@ -7,17 +7,31 @@ use Dancer::Plugin::Swagger;
 
 use App::Netdisco; # a safe noop but needed for standalone testing
 use App::Netdisco::Util::Token 'random_token';
-use App::Netdisco::Util::Web 'request_is_api';
+use App::Netdisco::Util::Web qw/request_is_api peer_is_trusted_proxy trusted_client_address/;
+use Digest::SHA 'sha256_hex';
+use Encode 'encode_utf8';
 use MIME::Base64;
+use Socket qw/AF_INET AF_INET6 inet_pton/;
 use Try::Tiny;
 use URI::Based;
+
+# text from the request, made safe to store in the user log
+sub _loggable {
+    my ($text, $length) = @_;
+    return $text unless defined $text;
+    $text = "$text";
+    $text =~ s/[[:cntrl:]]//g;
+    return substr($text, 0, $length);
+}
 
 # path_query drops a scheme and host, but leaves a leading "//" intact, and a
 # browser reads that as a host rather than a path.
 sub safe_return_url {
     my $back = (scalar URI::Based->new(shift)->path_query) || '/';
     $back =~ s{^/+}{/};
-    return $back;
+    $back = "/$back" if $back =~ m{^\?};
+    # a path on this server only
+    return (($back =~ m{\A/(?![/\\])}) ? $back : '/');
 }
 
 # ensure that regardless of where the user is redirected, we have a link
@@ -30,16 +44,92 @@ hook 'before' => sub {
       ? request->uri : uri_for(setting('web_home'))->path);
 };
 
+# With these the login does not depend on the session cookie or its SameSite
+# setting.
+sub _login_is_delegated {
+    return scalar grep { setting($_) } qw/trust_x_remote_user trust_remote_user no_auth/;
+}
+
+# The name in a Host or Origin header, without the port, which some proxies drop.
+sub _host_name {
+    my $host = shift;
+    return undef unless defined $host
+      and $host =~ m{\A\s*(\[[0-9a-f:.]+\]|[^\s:/\@\[\]]+)(?::[0-9]+)?\s*\z}i;
+    return lc $1;
+}
+
+# Why the request seems to come from another web site, or undef if it does not.
+# Browsers send Sec-Fetch-Site over HTTPS, and Origin always. A client with
+# neither is not a browser.
+sub _cross_site_reason {
+    my $site = request->env->{HTTP_SEC_FETCH_SITE};
+    if (defined $site) {
+        return undef if $site =~ m/\A(?:same-origin|none)\z/;
+        return 'the browser says that another web site sent it';
+    }
+
+    my $origin = request->env->{HTTP_ORIGIN};
+    return undef unless defined $origin;
+    return 'the browser hides where it came from (Origin is "null"); if it was a page of'
+      . ' Netdisco, look for a proxy that adds "Referrer-Policy: no-referrer"' if $origin eq 'null';
+
+    my $sender = _host_name($origin =~ m{\Ahttps?://(.*)\z}is ? $1 : undef);
+    my @own = grep { defined } map { _host_name($_) }
+      request->env->{HTTP_HOST}, split(m/,/, (request->env->{HTTP_X_FORWARDED_HOST} || ''));
+    return undef if defined $sender and scalar grep { $_ eq $sender } @own;
+
+    return sprintf 'its Origin is "%s" and this server is "%s"; if that is the address'
+      . ' of Netdisco, the proxy must pass on the Host header, or send X-Forwarded-Host',
+      _loggable($origin, 200), _loggable(join(', ', @own), 200);
+}
+
+# for the login page too, as that accepts the user that a proxy names
+hook 'before' => sub {
+    return if request->method =~ m/\A(?:GET|HEAD|OPTIONS)\z/ or not _login_is_delegated();
+    my $reason = _cross_site_reason() or return;
+
+    warning sprintf '%s %s was refused: %s', request->method,
+      _loggable(request->path, 200), $reason;
+    my $message = 'Refused, because the request seems to come from another web site.'
+      . ' The log of netdisco-web has the reason.';
+    my $is_api = (request_is_api or _is_tenant_api());
+    status 403;
+    content_type($is_api ? 'application/json' : 'text/plain');
+    return halt($is_api ? to_json { error => $message } : $message);
+};
+
+# used only when it comes from a listed proxy
+sub _trusted_x_remote_user {
+  return unless setting('trust_x_remote_user');
+
+  my $remote_user = scalar request->header('X-REMOTE_USER');
+  return unless $remote_user;
+
+  # name the setting, as the user sees only the login page
+  if (not peer_is_trusted_proxy()) {
+      warning "X-REMOTE_USER was not used, because the request did not arrive"
+        . " from an address named in trusted_proxies; list the proxy there"
+        . " if one is in front of the web server";
+      return;
+  }
+
+  # the web server joins repeated headers with a comma
+  if ($remote_user =~ m/,/) {
+      warning "X-REMOTE_USER was not used, because it holds a comma;"
+        . " the proxy must send the header once, with one user name";
+      return;
+  }
+
+  return $remote_user;
+}
+
 # try to find a valid username according to headers
 # or configuration settings
 sub _get_delegated_authn_user {
   my $username = undef;
 
-  if (setting('trust_x_remote_user')
-    and scalar request->header('X-REMOTE_USER')
-    and length scalar request->header('X-REMOTE_USER')) {
-
-      ($username = scalar request->header('X-REMOTE_USER')) =~ s/@[^@]*$//;
+  if (my $remote_user = _trusted_x_remote_user()) {
+      ($username = $remote_user) =~ s/@[^@]*$//;
   }
   elsif (setting('trust_remote_user')
     and defined $ENV{REMOTE_USER}
@@ -71,6 +161,131 @@ sub _api_unauthorized {
     return halt(to_json { error => $error, return_url => param('return_url') });
 }
 
+# /t/<tenant>/api/... before the tenant route has forwarded it, when
+# request_is_api does not know it yet
+sub _is_tenant_api {
+    return 0 if vars->{'tenant'};
+    my $tenants = uri_for('/t/')->path;
+    return request->path =~ m{\A\Q$tenants\E[^/]+/api/} ? 1 : 0;
+}
+
+# Stands for the credentials of a user as they are stored now. Kept in the
+# session, so that a session ends when they change. Returns undef if the
+# database cannot say.
+sub credential_stamp {
+    my $username = shift;
+    my $stamp = undef;
+    try {
+        my $user = schema('netdisco')->resultset('User')->find({ username => $username });
+        $stamp = sha256_hex( encode_utf8( join "\0", 'user', $username, ($user
+          ? (map { $user->$_ // '' } qw/password ldap radius tacacs token_auth_only/)
+          : ()) ) );
+    };
+    return $stamp;
+}
+
+sub _session_is_current {
+    return 0 unless defined session('logged_in_stamp');
+    my $stamp = credential_stamp(session('logged_in_user'));
+    # a short outage of the database should not log everyone out
+    return 1 if not defined $stamp;
+    return ((session('logged_in_stamp') || '') eq $stamp) ? 1 : 0;
+}
+
+# The user whose valid API token came with the request, if any.
+sub _token_user {
+    my $token = request->header('Authorization') or return undef;
+    return Dancer::Plugin::Auth::Extensible::auth_provider('users')
+      ->validate_api_token($token);
+}
+
+# Whether the error page may show the details that show_errors asks for: only to a
+# user who has logged in.
+sub may_see_error_details {
+    my $allowed = 0;
+    try {
+        my $username = session('logged_in_user');
+        $allowed = 1 if $username
+          and not (setting('no_auth') and lc $username eq 'guest')
+          and _session_is_current();
+    };
+    return $allowed;
+}
+
+# The address to log and count a login by, and whether it is certain to be the
+# client's own and not that of a proxy.
+my $warned_of_proxy = 0;
+sub _login_address {
+    my $forwarded = length(request->env->{HTTP_X_FORWARDED_FOR} || '') ? 1 : 0;
+    my $address = trusted_client_address();
+    return (undef, 0) unless defined $address
+      and (inet_pton(AF_INET, $address) or inet_pton(AF_INET6, $address));
+
+    warning 'X-Forwarded-For was not used for the login limit, because the request'
+      . ' did not arrive from an address named in trusted_proxies; list the proxy'
+      . ' there if one is in front of the web server'
+      if $forwarded and not peer_is_trusted_proxy() and not $warned_of_proxy++;
+    return ($address, ((peer_is_trusted_proxy() ? $forwarded : not $forwarded) ? 1 : 0));
+}
+
+sub log_login_event {
+    my ($username, $event, $details) = @_;
+    my ($address) = _login_address();
+    my $claimed = request->remote_address;
+    $details = join ' ', grep { defined and length } $details,
+      (($claimed and $claimed ne ($address || '')) ? "(for $claimed)" : ());
+
+    schema('netdisco')->resultset('UserLog')->create({
+      username => _loggable($username, 50),
+      userip => $address,
+      event => $event,
+      details => _loggable($details, 1000),
+    });
+}
+
+# Counts the failed logins in the user log, for the account from one address and
+# from all of them. The second does not apply to an address that the account has
+# logged in from. Where clients may share the address, the first is as high as
+# the second.
+sub login_is_limited {
+    my $username = _loggable(shift, 50);
+    my $limits = setting('login_failure_limits');
+    $limits = {} unless ref {} eq ref $limits;
+    my $minutes = $limits->{minutes};
+    return 0 unless defined $username and length $username
+                    and $minutes and $minutes =~ m/^[0-9]+$/;
+
+    my ($address, $is_certain) = _login_address();
+    my $limited = 0;
+    try {
+        my $log = schema('netdisco')->resultset('UserLog')
+          ->search({ -and => [ \[ 'lower(me.username) = lower(?)', $username ] ] });
+        my $here   = { 'me.userip' => $address };
+        my $logins = $log->search({ 'me.event' => { -like => 'Login (%' }, %$here });
+        my $last_login = $logins->get_column('entry')->max || 0;
+
+        my $failures = $log->search({
+          'me.event'    => { -like => 'Login Failure (%' },
+          'me.creation' => { '>' => \[ q{LOCALTIMESTAMP - (? * interval '1 minute')}, $minutes ] },
+        });
+        # a count only, as minutes above
+        my ($per_address, $per_account) = map { (defined and m/^[0-9]+$/) ? $_ : 0 }
+                                          @{$limits}{qw/per_address per_account/};
+
+        my $limit_here  = ($is_certain ? $per_address : $per_account);
+
+        $limited = 1 if $limit_here
+          and $failures->search({ %$here, 'me.entry' => { '>' => $last_login } })->count >= $limit_here;
+        $limited = 1 if $per_account and not $last_login
+          and $failures->count >= $per_account;
+    }
+    catch { error "cannot count failed logins: $_" };
+
+    warning sprintf 'login refused for "%s" from %s: too many failures in %s minutes',
+      $username, ($address || 'an unknown address'), $minutes if $limited;
+    return $limited;
+}
+
 # Dancer will create a session if it sees its own cookie. For the API and also
 # various auto login options we need to bootstrap the session instead. If no
 # auth data passed, then the hook simply returns, no session is set, and the
@@ -92,10 +307,17 @@ hook 'before' => sub {
 
     # Dancer will issue a cookie to the client which could be returned and
     # cause API calls to succeed without passing token. Kill the session.
-    session->destroy if request_is_api;
+    # (the token was checked already if this is a forward of an API request)
+    return if vars->{'api_token_login'};
+    my $is_api = (request_is_api or _is_tenant_api());
+    session->destroy if $is_api;
 
     # ...otherwise, we can short circuit if Dancer reads its cookie OK
-    return if session('logged_in_user');
+    # unless the password was changed, or the user deleted, since it was made
+    if (session('logged_in_user')) {
+        return if _session_is_current();
+        session->destroy;
+    }
 
     my $delegated = _get_delegated_authn_user();
 
@@ -108,7 +330,10 @@ hook 'before' => sub {
         request->path_info('/');
     }
     # API calls must conform strictly to path and header requirements
-    elsif (request_is_api and request->header('Authorization')) {
+    elsif ($is_api and request->header('Authorization')) {
+        # a token is checked before the tenant route forwards
+        return _api_unauthorized('not authorized') if vars->{'tenant'};
+
         # from the internals of Dancer::Plugin::Auth::Extensible
         my $provider = Dancer::Plugin::Auth::Extensible::auth_provider('users');
 
@@ -118,9 +343,13 @@ hook 'before' => sub {
 
         session(logged_in_user => $user->username);
         session(logged_in_user_realm => 'users');
+        # Web.pm sends no session cookie then. A var, because it outlasts the
+        # forward to an /ajax/ route, which does not look like an API request.
+        var(api_token_login => 1);
     }
     elsif ($delegated) {
         session(logged_in_user => $delegated->username);
+        session(logged_in_stamp => credential_stamp($delegated->username));
         session(logged_in_user_realm => 'users');
     }
     else {
@@ -128,7 +357,7 @@ hook 'before' => sub {
         # '/' tells the API apart by the Accept header alone, so a client that
         # sent none got the login page as HTML, with a 200 and a JSON
         # Content-Type, and took that for success.
-        return _api_unauthorized('not authorized') if request_is_api;
+        return _api_unauthorized('not authorized') if $is_api;
 
         # user has no AuthN - force to handler for '/'
         request->path_info('/');
@@ -160,7 +389,15 @@ post '/login' => sub {
     }
 
     # validate authN
-    my ($success, $realm) = authenticate_user(param('username'),param('password'));
+    my $limited = login_is_limited(param('username'));
+    my ($success, $realm) = $limited ? ()
+      : authenticate_user(param('username'),param('password'));
+
+    # one refused by the limit is not counted, or the limit would not end
+    log_login_event(param('username'), (sprintf 'Login Failure (%s)', ($api ? 'API' : 'WebUI')),
+      param('return_url'))
+      if not $success and not $limited
+         and defined param('username') and length param('username');
 
     # or try to get user from somewhere else
     my $delegated = _get_delegated_authn_user();
@@ -175,15 +412,12 @@ post '/login' => sub {
                              : $delegated);
 
         session logged_in_user => $user->username;
+        session logged_in_stamp => credential_stamp($user->username);
         session logged_in_fullname => ($user->fullname || '');
         session logged_in_user_realm => ($realm || 'users');
 
-        schema('netdisco')->resultset('UserLog')->create({
-          username => session('logged_in_user'),
-          userip => request->remote_address,
-          event => (sprintf 'Login (%s)', ($api ? 'API' : 'WebUI')),
-          details => param('return_url'),
-        });
+        log_login_event(session('logged_in_user'),
+          (sprintf 'Login (%s)', ($api ? 'API' : 'WebUI')), param('return_url'));
         $user->update({ last_on => \'LOCALTIMESTAMP' });
 
         if ($api) {
@@ -192,6 +426,12 @@ post '/login' => sub {
             my $body = try { from_json(request->body) } catch { {} };
             my $want_permanent = $body->{permanent} && setting('allow_permanent_tokens');
             my $token_acl      = $body->{token_acl};
+
+            # refused, so that a token never lacks the restriction asked for
+            if ($token_acl and ref $token_acl) {
+                status(400);
+                return to_json { error => 'token_acl must be a string naming a Host Group ACL' };
+            }
 
             $user->update({
               token_from      => time,
@@ -215,22 +455,16 @@ post '/login' => sub {
         # invalidate session cookie
         session->destroy;
 
-        schema('netdisco')->resultset('UserLog')->create({
-          username => param('username'),
-          userip => request->remote_address,
-          event => (sprintf 'Login Failure (%s)', ($api ? 'API' : 'WebUI')),
-          details => param('return_url'),
-        });
-
         if ($api) {
             header('Content-Type' => 'application/json');
-            status('unauthorized');
-            return to_json { error => 'authentication failed' };
+            status($limited ? 429 : 'unauthorized');
+            return to_json { error => ($limited
+              ? 'too many failed logins, try again later' : 'authentication failed') };
         }
 
         vars->{login_failed}++;
         forward uri_for('/login'),
-          { login_failed => 1, return_url => param('return_url') },
+          { login_failed => 1, login_limited => $limited, return_url => param('return_url') },
           { method => 'GET' };
     }
 };
@@ -252,21 +486,24 @@ swagger_path {
 get '/logout' => sub {
     my $api = ((request->accept and request->accept =~ m/(?:json|javascript)/) ? true : false);
 
+    # the before hook skips this path, so a token alone has made no session
+    my $session_is_current = _session_is_current();
+    my $token_user = ($session_is_current ? undef : _token_user());
+
     # clear out API token
-    my $user = schema('netdisco')->resultset('User')
+    my $user = $token_user || schema('netdisco')->resultset('User')
       ->find({ username => session('logged_in_user')});
     $user->update({token => undef, token_from => undef})->discard_changes()
-      if $user and $user->in_storage;
+      if $user and $user->in_storage and ($token_user or $session_is_current);
 
     # invalidate session cookie
+    # (a cookie kept from before a password change names nobody to log out)
+    my $username = ($token_user ? $token_user->username
+      : $session_is_current ? session('logged_in_user') : undef);
     session->destroy;
 
-    schema('netdisco')->resultset('UserLog')->create({
-      username => session('logged_in_user'),
-      userip => request->remote_address,
-      event => (sprintf 'Logout (%s)', ($api ? 'API' : 'WebUI')),
-      details => '',
-    });
+    log_login_event($username, (sprintf 'Logout (%s)', ($api ? 'API' : 'WebUI')))
+      if defined $username;
 
     if ($api) {
         header('Content-Type' => 'application/json');
