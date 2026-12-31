@@ -11,7 +11,7 @@ dependencies = [
     "cryptography>=51.0.1,<52",
     "virtualenv>=21.19.0",
     "sqlalchemy>=2.0.59,<3",
-    "psycopg>=3.3.10,<4",
+    "psycopg>=3.3.11,<4",
     "uv-build>=0.14.0,<0.15.0",
 ]
 
