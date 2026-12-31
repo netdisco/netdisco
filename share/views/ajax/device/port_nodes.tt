@@ -5,7 +5,7 @@
   <div class="nd_div-closer[% ' nd_div-closer-last' IF loop.last %]">
   [% '<br/>' IF (row.remote_ip OR row.is_uplink) OR NOT loop.first %]
   [% '<i class="fas fa-book nd_icon-archived" title="Archived node (inactive)"></i>&nbsp; ' IF NOT node.active %]
-  <i class="fas fa-laptop" title="Client"></i>&nbsp;
+  <i class="fas [% node.is_wireless ? 'fa-signal' : 'fa-laptop' %]" title="[% node.is_wireless ? 'Wireless Client' : 'Client' %]"></i>&nbsp;
   <a href="[% search_node | none %]&q=[% node.net_mac.$mac_format_call | uri %]">
     [% node.net_mac.$mac_format_call | html_entity %]</a>
   [% IF (node.vlan > 0) && (node.vlan != row.vlan) %]
