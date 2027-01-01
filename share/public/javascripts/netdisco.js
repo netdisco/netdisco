@@ -1176,6 +1176,11 @@ function nd_setup_device_sidebar() {
         var preferField = document.getElementById('nd_ports-form-prefer-field');
         if (preferField) preferField.setAttribute('value', 'port');
 
+        // as in a link to a port: a ticked "Not" would show every port but this
+        // one. Clicked rather than set, so the box loses its green as well
+        document.querySelectorAll('#ports_form input[name=invert], #ports_form input[name=partial]')
+          .forEach(function (box) { if (box.checked) box.click() });
+
         htmx.trigger('#ports_form', 'submit');
         device_form_state(portfilter); // will hide copy icons
       });

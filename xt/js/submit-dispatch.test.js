@@ -113,6 +113,60 @@ test('openingTab__naming_no_tab_on_the_page__submits_nothing', () => {
   }
 });
 
+// A ticked box whose click unticks it, as a browser's does.
+class TickedBox {
+  constructor() { this.checked = true; this.clicks = 0; }
+  click() { this.checked = !this.checked; this.clicks += 1; }
+}
+
+// Runs the device page's setup against a Ports form with the given fields,
+// clicks a port name in the pane, and hands back the form as it was submitted.
+function clickPortName(port, fields) {
+  class Element {
+    closest(selector) { return selector === '.nd_this-port-only' ? this : null; }
+  }
+  const link = Object.assign(new Element(), { textContent: ' ' + port + ' ' });
+  const clicked = [];
+  const pane = {
+    addEventListener: (type, handler) => clicked.push(handler),
+    contains: (element) => element === link,
+  };
+  const prefer = { setAttribute: (name, value) => { fields.prefer.value = value; } };
+  const ids = { 'ports_pane': pane, 'nd_ports-form-prefer-field': prefer };
+  const inForm = (selector) => selector.split(', ')
+    .map((part) => /^#ports_form input\[name=(\w+)\]$/.exec(part))
+    .filter(Boolean).map((match) => fields[match[1]]);
+  const document = {
+    getElementById: (id) => ids[id] || null,
+    querySelector: (selector) => inForm(selector)[0] || null,
+    querySelectorAll: inForm,
+  };
+  const submitted = [];
+  new Function('document', 'htmx', 'Element', 'device_form_state', 'form_inputs',
+    extract('nd_setup_device_sidebar') + '; nd_setup_device_sidebar();')(
+    document,
+    { trigger: (target) => { submitted.push({ target, fields: structuredClone(fields) }); } },
+    Element, () => {}, []);
+  clicked.forEach((handler) => handler({ target: link, preventDefault() {} }));
+  return submitted;
+}
+
+// The click fills in the filter and submits the form in place of following the
+// link. With "Not" still ticked that showed every port but the one clicked.
+// The boxes have to be clicked: only that takes their green away.
+test('portName__clicked_with_not_and_partial_ticked__submits_that_port_without_them', () => {
+  const submitted = clickPortName('Gi1/0/1', {
+    f: { value: '' }, prefer: { value: '' }, invert: new TickedBox(), partial: new TickedBox(),
+  });
+  assert.deepEqual(submitted, [{
+    target: '#ports_form',
+    fields: {
+      f: { value: 'Gi1/0/1' }, prefer: { value: 'port' },
+      invert: { checked: false, clicks: 1 }, partial: { checked: false, clicks: 1 },
+    },
+  }]);
+});
+
 test('netdiscoJs__loading_the_opening_tab__goes_through_the_id_lookup', () => {
   const from = netdiscoSource.indexOf('document.body.dataset.ndActiveTab');
   assert.notEqual(from, -1, 'netdisco.js still reads the opening tab from the layout');
