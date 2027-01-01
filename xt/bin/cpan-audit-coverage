@@ -14,7 +14,7 @@
 use strict;
 use warnings;
 
-use CPAN::Audit::DB;
+use CPANSA::DB;
 use CPAN::Meta;
 use File::Find;
 use File::Temp;
@@ -79,7 +79,7 @@ while (my $line = <$lines>) {
   $loaded{$module} //= $loader;
 }
 
-my $db = CPAN::Audit::DB->db;
+my $db = CPANSA::DB->db;
 my %advisories = map {
   my $dist = $_;
   ($dist => [ map { [ $_->{id}, @{ $_->{cves} || [] } ] } @{ $db->{dists}->{$dist}->{advisories} || [] } ]);

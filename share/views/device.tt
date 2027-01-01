@@ -14,6 +14,7 @@
         </a>
         <div class="tab-content">
           [% FOREACH tab IN settings._device_tabs %]
+          [% NEXT UNLESS tab.render_if(netdisco_device) %]
           <div id="[% tab.tag | html_entity %]_search" class="tab-pane [% 'active' IF params.tab == tab.tag %]">
             <form id="[% tab.tag | html_entity %]_form" class="nd_sidebar-form form-stacked"
                 method="get" action="[% uri_for('/device') | none %]"
@@ -44,7 +45,7 @@
   <div class="content">
     <ul id="nd_search-results" class="nav nav-tabs">
       [% FOREACH tab IN settings._device_tabs %]
-      [% NEXT UNLESS tab.render_if %]
+      [% NEXT UNLESS tab.render_if(netdisco_device) %]
       <li class="nav-item"><a class="nav-link[% ' active' IF params.tab == tab.tag %]" id="[% tab.tag | html_entity %]_link" href="#[% tab.tag | html_entity %]_pane">[% tab.label | html_entity %]</a></li>
       [% END %]
       <span id="nd_device-name">
@@ -56,7 +57,7 @@
     </ul>
     <div class="tab-content">
       [% FOREACH tab IN settings._device_tabs %]
-      [% NEXT UNLESS tab.render_if %]
+      [% NEXT UNLESS tab.render_if(netdisco_device) %]
       <div id="[% tab.tag | html_entity %]_indicator" class="htmx-indicator col-md-2 alert">
         <i class="fas fa-spinner fa-spin"></i> Waiting for results...
       </div>

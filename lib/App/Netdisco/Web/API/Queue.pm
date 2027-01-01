@@ -8,8 +8,12 @@ use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::JobQueue 'jq_insert';
 use App::Netdisco::Backend::Job;
-use App::Netdisco::Util::DNS 'ipv4_from_hostname';
-use App::Netdisco::Util::Port qw/device_acl_by_role_check/;
+use App::Netdisco::Util::Web 'job_client_address';
+use App::Netdisco::Util::DNS qw/ipv4_from_hostname is_address_text/;
+use App::Netdisco::Util::Port qw/
+  device_acl_by_role_check port_custom_field_check action_changes_acl
+  custom_field_setting_check
+/;
 use NetAddr::IP::Lite;
 use Try::Tiny;
 
@@ -45,7 +49,11 @@ swagger_path {
     : {};
 
   my $queued  = try { $rs->search({ status => 'queued'  })->count } catch { 0 };
-  my $running = try { $rs->search({ status => 'running' })->count } catch { 0 };
+  # no job has the status 'running': a job a backend has taken stays 'queued'
+  # with that backend set (jq_lock), which is what /metrics counts as running
+  my $running = try {
+    $rs->search({ status => 'queued', backend => { '!=' => undef } })->count;
+  } catch { 0 };
   my $done    = try { $rs->search({ status => 'done',  %$since_filter })->count } catch { 0 };
   my $failed  = try { $rs->search({ status => 'error', %$since_filter })->count } catch { 0 };
 
@@ -224,6 +232,9 @@ swagger_path {
   # as /ajax/portcontrol scopes the same edit from the web
   my $scoped = not user_has_role('api_admin');
 
+  # a time limit for all of the lookups below
+  my $lookups_end = time + 10;
+
   foreach my $job (@$jobs) {
       send_error('Malformed job', 400) if ref $job ne ref {};
       send_error('Malformed job', 400) if !defined $job->{action};
@@ -237,8 +248,15 @@ swagger_path {
         if not user_has_role('api_admin')
            and App::Netdisco::Backend::Job->carries_config_overrides($job);
 
-      if ($job->{device} and not NetAddr::IP::Lite->new($job->{device})) {
-          my $ip = ipv4_from_hostname($job->{device})
+      my $refusal = App::Netdisco::Backend::Job->refused_overrides($job);
+      send_error($refusal, 403) if $refusal;
+
+      if ($job->{device} and not (is_address_text($job->{device})
+                                  and NetAddr::IP::Lite->new($job->{device}))) {
+          send_error('Looking up host names took too long, send addresses instead', 400)
+            if time > $lookups_end;
+          my $ip = ipv4_from_hostname($job->{device},
+            { retry => 2, retrans => 1, udp_timeout => 3, tcp_timeout => 3 })
             or return send_error("Cannot resolve hostname: $job->{device}", 400);
           $job->{device} = $ip;
       }
@@ -247,10 +265,19 @@ swagger_path {
       if ($scoped) {
           send_error('Device is outside your port control role', 403)
             unless device_acl_by_role_check($job->{device}, logged_in_user);
+          send_error('The field is used in an access rule, so only an admin can change it', 403)
+            if action_changes_acl($job->{action});
+          send_error('Port is outside your port control role', 403)
+            if $job->{port}
+               and not port_custom_field_check($job->{device}, $job->{port}, logged_in_user);
+          send_error('The field cannot be changed here. Netdisco fills it from the device'
+            .' (snmp_object in custom_fields), or its no and only lists leave out this'
+            .' device or port.', 403)
+            unless custom_field_setting_check($job->{action}, $job->{device}, $job->{port});
       }
 
       $job->{username} = session('logged_in_user');
-      $job->{userip}   = request->remote_address;
+      $job->{userip}   = job_client_address();
   }
 
   my $happy = jq_insert($jobs);

@@ -1,0 +1,31 @@
+<script type="application/json" id="nd-results-device-vrfs">[% results.replace('<', '\u003c') | none %]</script>
+<table id="dvrf-data-table" class="table table-striped table-bordered" width="100%" cellspacing="0"
+  data-nd-data="#nd-results-device-vrfs"
+  data-nd-urls='{"report_l3domains":"[% uri_for('/report/l3domains') | html_entity %]"}'
+  data-nd-table='{
+  "deferRender": true,
+  "order": [],
+  "columns": [
+    {"data":"vrf","render":"escape"},
+    {"data":"kind","render":"escape"},
+    {"data":"domain","render":{"name":"reportLink","report":"report_l3domains","param":"domain","key":"domain_id","show":"domain","onlyIf":"named_vrf"}},
+    {"data":"rd","render":"escape"},
+    {"data":"rt_import","render":{"name":"join","key":"rt_import","with":", "}},
+    {"data":"rt_export","render":{"name":"join","key":"rt_export","with":", "}}[% IF has_isid %],
+    {"data":"l3_isid","render":"escape"}[% END %]
+  ]
+}'>
+  <thead>
+    <tr>
+      <th>VRF</th>
+      <th>Kind</th>
+      <th>L3 Domain (grouping)</th>
+      <th>RD</th>
+      <th>Import RTs</th>
+      <th>Export RTs</th>
+[% IF has_isid %]
+      <th>I-SID</th>
+[% END %]
+    </tr>
+  </thead>
+</table>

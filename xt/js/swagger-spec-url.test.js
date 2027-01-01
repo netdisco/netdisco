@@ -96,3 +96,10 @@ test('ndSwagger__the_module__exposes_the_default_spec_url', () => {
   vm.runInContext(source, sandbox);
   assert.equal(win.ndSwagger.DEFAULT_SPEC_URL, '../swagger.json');
 });
+
+// The returned path is resolved again, and two leading slashes name a host.
+test('sameOriginSpecUrl__a_path_that_starts_with_two_slashes__returns_null', () => {
+  const guard = loadGuard(AT);
+  assert.equal(guard('/.//evil.example.com/swagger.json'), null);
+  assert.equal(guard('https://netdisco.example.net//evil.example.com/swagger.json'), null);
+});

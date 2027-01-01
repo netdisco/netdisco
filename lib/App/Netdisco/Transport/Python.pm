@@ -5,6 +5,7 @@ use Dancer qw/:syntax :script/;
 use base 'Dancer::Object::Singleton';
 use aliased 'App::Netdisco::Worker::Status';
 use App::Netdisco::Util::Python 'py_cmd';
+use App::Netdisco::Util::DatabaseTLS 'database_tls_env';
 
 use IPC::Run 'harness';
 use MIME::Base64 'decode_base64';
@@ -87,6 +88,8 @@ sub py_worklet {
   $$outref = '';
 
   $$inref = $workerconf->{pyworklet} ."\n";
+  # the process starts at the first pump
+  local %ENV = (%ENV, database_tls_env());
   $self->runner->pump until ($$outref and $$outref =~ /^\.\Z/m);
 
   my $context = read_text($self->context->filename);

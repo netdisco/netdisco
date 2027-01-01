@@ -4,6 +4,7 @@ use Dancer qw/:moose :syntax :script/;
 
 use Try::Tiny;
 use App::Netdisco::Util::MCE;
+use App::Netdisco::Util::Worker 'strip_bind_values';
 
 use Time::HiRes 'sleep';
 use App::Netdisco::JobQueue qw/jq_defer jq_complete/;
@@ -38,7 +39,7 @@ sub worker_body {
       }
       catch {
           $job->status('error');
-          $job->log("error running job: $_");
+          $job->log(strip_bind_values("error running job: $_"));
           $self->sendto('stderr', $job->log ."\n");
       };
 

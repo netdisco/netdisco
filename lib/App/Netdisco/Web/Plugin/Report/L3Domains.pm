@@ -5,6 +5,8 @@ use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
+use App::Netdisco::Util::L3Domain qw/vrf_attrs l3_domain_label l3_domain_labels l3_domain_label_attrs
+  attach_domain_labels/;
 
 register_report(
     {   category     => 'IP',
@@ -52,26 +54,35 @@ hook 'before_template' => sub {
     return unless request->path eq $page or index(request->path, $content) == 0;
 
     $tokens->{l3domain_lkp} = domain_lookup( param('domain') );
-    $tokens->{l3domain_list} = [ _summary() ] if request->path eq $page;
+    $tokens->{l3domain_ungrouped} = wants_ungrouped( param('domain') ) ? 1 : 0;
+    $tokens->{l3domain_list} = [ with_missing_domains( domain_ids( param('domain') ), _summary() ) ]
+      if request->path eq $page;
 };
 
+# a link can outlive its domain (a regroup deletes emptied ones); without an
+# option for the id the form would send no domain and show the whole report
+sub with_missing_domains {
+    my ($ids, @listed) = @_;
+    my %listed = map { ($_->{id} => 1) } @listed;
+    return ( ( map { { id => $_, name => '', label => "L3 domain $_ (does not exist)" } }
+               grep { not $listed{$_} } @$ids ), @listed );
+}
+
 sub _summary {
-    return schema(vars->{'tenant'})->resultset('L3Domain')->search(
+    return summary_rows( schema(vars->{'tenant'})->resultset('L3Domain')->search(
         { 'me.id' => { '!=' => 0 } },
-        {   join   => 'members',
-            select => [
-                'me.id',
-                'me.name',
-                \q{CASE WHEN me.inferred_name LIKE 'manual:%' THEN 'set by vrf_domains' ELSE min(members.reason) END},
-                \q{array_agg(DISTINCT members.vrf ORDER BY members.vrf)},
-                { count => { distinct => 'members.ip' } },
-            ],
-            as       => [qw/ id name evidence vrfs devices /],
-            group_by => [qw/ me.id me.name me.inferred_name /],
+        {   %{ l3_domain_label_attrs() },
             having   => \q{count(members.ip) > 0},
             order_by => [qw/ me.name me.id /],
         }
-    )->hri->all;
+    )->hri->all );
+}
+
+# the sidebar needs only the id to link and the label to show; the key and
+# reason are inputs to the label and must not travel on
+sub summary_rows {
+    return map { { id => $_->{id}, name => $_->{name},
+                   label => l3_domain_label( $_->{name}, $_->{inferred_name}, $_->{reason} ) } } @_;
 }
 
 # every named VRF, placed in a domain or not, so the report can show why a VRF
@@ -88,31 +99,25 @@ sub vrf_search {
     elsif (scalar @$ids) {
         $where->{'l3_member.domain_id'} = { -in => $ids };
     }
-    return ( $where, {
-        join   => [ 'device', { l3_member => 'domain' } ],
-        select => [
-            \q{host(me.ip)}, 'device.dns', 'device.name', 'me.vrf', 'l3_member.domain_id',
-            \q{CASE WHEN domain.id IS NULL THEN 'not grouped' ELSE domain.name || ' (#' || domain.id || ')' END},
-            \q{CASE WHEN l3_member.source = 'manual' THEN 'set by vrf_domains' ELSE l3_member.reason END},
-            'me.rd', 'me.rt_import', 'me.rt_export', 'me.l3_isid',
-        ],
-        as       => [qw/ ip dns device_name vrf domain_id domain grouped_by rd rt_import rt_export l3_isid /],
-        order_by => [qw/ domain.name domain.id me.ip me.vrf /],
-    } );
+    return ( $where, vrf_attrs( [qw/ domain.name domain.id me.ip me.vrf /] ) );
 }
 
 get '/ajax/content/report/l3domains' => require_login sub {
-    my @results = schema(vars->{'tenant'})->resultset('DeviceVrf')
+    my @found = schema(vars->{'tenant'})->resultset('DeviceVrf')
         ->search( vrf_search( domain_ids( param('domain') ), wants_ungrouped( param('domain') ) ) )->hri->all;
 
-    return unless scalar @results;
+    return unless scalar @found;
+
+    my %ids = map { $_->{domain_id} => 1 } grep { defined $_->{domain_id} } @found;
+    my $results = attach_domain_labels( \@found,
+        l3_domain_labels( schema(vars->{'tenant'}), [ sort { $a <=> $b } keys %ids ] ) );
 
     if ( request->is_ajax ) {
-        template 'ajax/report/l3domains.tt', { results => to_json(\@results) }, { layout => 'noop' };
+        template 'ajax/report/l3domains.tt', { results => to_json($results) }, { layout => 'noop' };
     }
     else {
         header( 'Content-Type' => 'text/comma-separated-values' );
-        template 'ajax/report/l3domains_csv.tt', { results => \@results }, { layout => 'noop' };
+        template 'ajax/report/l3domains_csv.tt', { results => $results }, { layout => 'noop' };
     }
 };
 

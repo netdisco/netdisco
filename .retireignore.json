@@ -1,0 +1,7 @@
+[
+  {
+    "component": "DOMPurify",
+    "version": "3.4.17",
+    "justification": "Bundled in the vendored Swagger UI (share/public/swagger-ui). Swagger UI's only DOMPurify call returns a string, forbids form and style tags, and sets none of SAFE_FOR_TEMPLATES, IN_PLACE, PARSER_MEDIA_TYPE or RETURN_DOM, and its only hook adds rel attributes, so the reported issues do not apply. No Swagger UI release bundles a later DOMPurify yet (5.36.0 has 3.4.17). Remove when Swagger UI bundles DOMPurify 3.5.0 or later."
+  }
+]

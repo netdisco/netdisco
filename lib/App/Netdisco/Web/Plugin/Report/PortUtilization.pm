@@ -9,7 +9,7 @@ use App::Netdisco::Web::Plugin;
 register_report(
     {   category => 'Device',
         tag      => 'portutilization',
-        label    => 'Port Utilization',
+        label    => 'Device Utilization',
         provides_csv => 1,
         api_endpoint => 1,
         api_parameters => [

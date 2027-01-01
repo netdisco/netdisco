@@ -10,7 +10,7 @@ use NetAddr::IP::Lite ':lower';
 
 use base 'Exporter';
 our @EXPORT = ();
-our @EXPORT_OK = qw/hostname_from_ip ipv4_from_hostname/;
+our @EXPORT_OK = qw/hostname_from_ip ipv4_from_hostname is_address_text/;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
 =head1 NAME
@@ -81,16 +81,33 @@ sub hostname_from_ip {
   return undef;
 }
 
-=head2 ipv4_from_hostname( $name )
+=head2 is_address_text( $text )
+
+True if C<$text> has the characters of an IP address, prefix or range alone.
+Check this before passing text to L<NetAddr::IP>, which looks up anything else as
+a host name.
+
+=cut
+
+sub is_address_text {
+  my $text = shift;
+  return ((defined $text
+    and $text =~ m{\A(?:[0-9./-]+|[0-9a-f./-]*:[0-9a-f:./-]*)\z}i) ? 1 : 0);
+}
+
+=head2 ipv4_from_hostname( $name, \%opts? )
 
 Given a host name will return the first IPv4 address.
+
+Takes the same C<%opts> as C<hostname_from_ip>, and without them uses the
+resolver's own defaults. A web request should pass some, to keep it short.
 
 Returns C<undef> if no A record exists for the name.
 
 =cut
 
 sub ipv4_from_hostname {
-  my $name = shift;
+  my ($name, $opts) = @_;
   return undef unless $name;
   my $ETCHOSTS = setting('dns')->{'ETCHOSTS'};
 
@@ -101,6 +118,9 @@ sub ipv4_from_hostname {
   }
 
   my $res   = Net::DNS::Resolver->new;
+  foreach my $option (qw/tcp_timeout udp_timeout retry retrans/) {
+      $res->$option($opts->{$option}) if $opts and $opts->{$option};
+  }
   my $query = $res->search($name);
 
   if ($query) {
@@ -119,6 +139,8 @@ sub ipv4_from_hostname {
 # as %IN_GROUP in Util::Permission: a group that refers back to itself
 # matches nothing where it recurs
 our %IN_GROUP;
+
+my $MAPPED_IPV4 = NetAddr::IP::Lite->new('::ffff:0:0/96');
 
 sub check_acl_no_ipaddr_only {
   my ($thing, $config) = @_;
@@ -145,6 +167,11 @@ sub check_acl_no_ipaddr_only {
   return 1 if $find and not $all;
 
   my $addr = NetAddr::IP::Lite->new($real_ip) or return 0;
+  # as in Util::Permission: IPv4 items apply to an IPv4-mapped address
+  my $mapped = undef;
+  if ($addr->bits == 128 and $MAPPED_IPV4->contains($addr)) {
+      $mapped = NetAddr::IP::Lite->new(join '.', unpack 'C4', substr $addr->aton, 12);
+  }
 
   INLIST: foreach (@$config) {
       my $item = $_; # must copy so that we can modify safely
@@ -176,38 +203,29 @@ sub check_acl_no_ipaddr_only {
           my $first = $1;
           my $last  = $2;
 
-          if ($item =~ m/:/) {
-              next INLIST if $addr->bits != 128 and not $all;
+          my $is_v6 = ($item =~ m/:/);
+          my $test  = ((not $is_v6 and $mapped) ? $mapped : $addr);
+          my $bits  = ($is_v6 ? 128 : 32);
+          next INLIST if $test->bits != $bits and not $all;
 
-              $first = hex $first;
-              $last  = hex $last;
+          ($first, $last) = (hex $first, hex $last) if $is_v6;
+          (my $header = $item) =~ s/[:.][^:.]+$//;
 
-              (my $header = $item) =~ s/:[^:]+$/:/;
-              foreach my $part ($first .. $last) {
-                  my $ip = NetAddr::IP::Lite->new($header . sprintf('%x',$part) . '/128')
-                    or next;
-                  if ($neg xor ($ip == $addr)) {
-                    return 1 if not $all;
-                    next INLIST;
-                  }
-              }
-              return 0 if (not $neg and $all);
-              return 1 if ($neg and not $all);
+          # the whole range decides, and only then is the item negated
+          my $in_range = 0;
+          foreach my $part ($first .. $last) {
+              my $ip = NetAddr::IP::Lite->new($is_v6
+                ? sprintf('%s:%x/128', $header, $part) : "${header}.${part}/32") or next;
+              next unless $ip == $test;
+              $in_range = 1;
+              last;
+          }
+
+          if ($neg xor $in_range) {
+            return 1 if not $all;
           }
           else {
-              next INLIST if $addr->bits != 32 and not $all;
-
-              (my $header = $item) =~ s/\.[^.]+$/./;
-              foreach my $part ($first .. $last) {
-                  my $ip = NetAddr::IP::Lite->new($header . $part . '/32')
-                    or next;
-                  if ($neg xor ($ip == $addr)) {
-                    return 1 if not $all;
-                    next INLIST;
-                  }
-              }
-              return 0 if (not $neg and $all);
-              return 1 if ($neg and not $all);
+            return 0 if $all;
           }
           next INLIST;
       }
@@ -217,9 +235,10 @@ sub check_acl_no_ipaddr_only {
 
       my $ip = NetAddr::IP::Lite->new($item)
         or next INLIST;
-      next INLIST if $ip->bits != $addr->bits and not $all;
+      my $test = (($mapped and $ip->bits == 32) ? $mapped : $addr);
+      next INLIST if $ip->bits != $test->bits and not $all;
 
-      if ($neg xor ($ip->contains($addr))) {
+      if ($neg xor ($ip->contains($test))) {
         return 1 if not $all;
       }
       else {

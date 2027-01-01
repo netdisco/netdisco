@@ -8,13 +8,19 @@ use Dancer::Plugin::Auth::Extensible;
 use NetAddr::IP qw/:rfc3021 :lower/;
 use Socket qw/inet_pton AF_INET AF_INET6/;
 use App::Netdisco::JobQueue 'jq_insert';
+use App::Netdisco::Backend::Job;
 use App::Netdisco::Util::JobAction 'action_is_refused';
+use App::Netdisco::Util::Web qw/job_client_address logged_client_address/;
 
 sub add_job {
     my ($action, $device, $extra, $port) = @_;
 
     # a false return is how every caller already reports a job not queued
     return if action_is_refused($action);
+
+    my $refusal = App::Netdisco::Backend::Job->refused_overrides({
+      action => $action, port => $port, extra => $extra });
+    send_error($refusal, 403) if $refusal;
 
     my $net = NetAddr::IP->new($device);
     return if
@@ -33,7 +39,7 @@ sub add_job {
       ($port  ? (port   => $port)    : ()),
       ($extra ? (extra  => $extra)   : ()),
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => job_client_address(),
     }} @hostlist]);
 
     foreach my $h (@hostlist) {
@@ -43,7 +49,7 @@ sub add_job {
 
         schema(vars->{'tenant'})->resultset('UserLog')->create({
           username => session('logged_in_user'),
-          userip => scalar eval {request->remote_address},
+          userip => logged_client_address(),
           event => (sprintf $msg, ($action eq 'pingsweep' ? $h : $h->addr)),
           details => ($extra || 'no user log supplied'),
         });
@@ -78,6 +84,35 @@ sub single_address {
     return $net->addr;
 }
 
+# the HTTP status that refuses a job of a non-admin user, or undef: 409 if the
+# same one is waiting, and 429 at the limit
+sub nonadmin_job_refusal {
+    my ($action, $device) = @_;
+    return undef if user_has_role('admin');
+
+    my $jobs = schema(vars->{'tenant'})->resultset('Admin');
+    my %waiting = (status => 'queued', 'me.backend' => undef);
+    # (an admin may have sent one with options, which is not the same job)
+    my $same = $jobs->search({ %waiting, action => $action, device => single_address($device),
+      username => { '!=' => undef }, port => undef, subaction => undef });
+
+    # one that was tried and put off does not stand in the way of a new request
+    my @put_off = $same->search({ -exists => \[
+      '(SELECT 1 FROM device_skip ds WHERE ds.device = me.device AND ds.last_defer >= me.entered)' ]
+    })->get_column('job')->all;
+    return 409 if $same->count > @put_off;
+
+    my $limit = setting('nonadmin_job_limit');
+    return 429 if $limit and $limit <= $jobs->search({ %waiting,
+      username => session('logged_in_user'), action => { -in => setting('nonadmin_actions') },
+      (@put_off ? (job => { -not_in => \@put_off }) : ()) })->count;
+
+    # only now, as a refused request must not cost anyone their job
+    $jobs->search({ status => 'queued', backend => undef, job => { -in => \@put_off } })
+      ->update({ status => 'info', log => 'duplicate of a newer request' }) if @put_off;
+    return undef;
+}
+
 foreach my $action (@{ setting('job_prio')->{high} },
                     @{ setting('job_prio')->{normal} }) {
 
@@ -102,12 +137,16 @@ if (setting('enable_nonadmin_actions')) {
         ajax "/ajax/control/nonadmin/$action" => sub {
             send_error('Bad device', 400)
               unless nonadmin_job_target(param('device'));
+            my $refusal = nonadmin_job_refusal($action, param('device'));
+            send_error('The same job is waiting, or too many of yours are', $refusal)
+              if $refusal;
             add_job($action, param('device'))
               or send_error('Bad device', 400);
         };
         post "/nonadmin/$action" => sub {
             return redirect uri_for('/device', {tab => 'details', q => param('device')})
-              unless nonadmin_job_target(param('device'));
+              unless nonadmin_job_target(param('device'))
+                     and not nonadmin_job_refusal($action, param('device'));
             add_job($action, param('device'));
             redirect uri_for('/device', {tab => 'details', q => param('device')});
         };
@@ -137,7 +176,7 @@ ajax qr{/ajax/control/admin/(?:\w+/)?renumber} => require_role admin => sub {
       device => $device->addr,
       extra  => $newip->addr,
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => job_client_address(),
     }]);
 
     my $msg = ($happy ? 'Queued job to renumber device %s to %s'
@@ -145,7 +184,7 @@ ajax qr{/ajax/control/admin/(?:\w+/)?renumber} => require_role admin => sub {
 
     schema(vars->{'tenant'})->resultset('UserLog')->create({
       username => session('logged_in_user'),
-      userip => scalar eval {request->remote_address},
+      userip => logged_client_address(),
       event => (sprintf $msg, $device->addr, $newip->addr),
     });
 

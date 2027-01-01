@@ -16,7 +16,7 @@ my $schema = do {
 };
 
 my %routes = (
-  Device => [qw/device_ips vlans ports modules port_vlans wireless_ports ssids powered_ports/],
+  Device => [qw/device_ips vlans ports modules port_vlans wireless_ports ssids powered_ports vrfs/],
   DevicePort => [qw/nodes active_nodes nodes_with_age active_nodes_with_age port_vlans logs ssid
                     power properties wireless agg_master last_node/],
 );

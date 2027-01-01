@@ -20,6 +20,7 @@ our @EXPORT_OK = qw/
   capture_yaml_settings
   yaml_setting
   is_reserved_group_name
+  bare_acl_rule
 /;
 
 # kept here and not in CONFIG, so that dumpconfig and setting() only ever see
@@ -226,6 +227,23 @@ sub is_reserved_group_name {
   my $name = shift;
   return 0 unless defined $name;
   return (($name =~ m/^__.+__$/) or ($name =~ m/^synthesized_group_/)) ? 1 : 0;
+}
+
+=head2 bare_acl_rule( $acl_name )
+
+The rule of an ACL that has no rule of its own, as an ACL cannot be empty: any
+address. For an ACL of the default tenant that an API token is limited to
+(C<token_acl>) it is no address.
+
+=cut
+
+sub bare_acl_rule {
+  my $name = shift;
+  # tokens are checked against the ACLs of the default tenant only
+  return 'group:__ANY__' if tenant_key() ne 'netdisco';
+  my $held = schema('netdisco')->resultset('User')
+    ->search({ token_acl => $name })->count;
+  return ($held ? '!group:__ANY__' : 'group:__ANY__');
 }
 
 # host_host ACLs are not read: nothing uses them as config

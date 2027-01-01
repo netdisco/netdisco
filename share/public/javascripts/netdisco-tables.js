@@ -18,7 +18,9 @@
 // JSON cannot carry a function, so a column's render and a table's
 // drawCallback or initComplete are named here and referenced by name. Each
 // entry is a factory: it takes the arguments the JSON gives it and the
-// table's URL prefixes, and returns the function DataTables calls.
+// table's URL prefixes, and returns the function DataTables calls. Where the
+// rows are JSON, a column naming no render gets "escape"; a column whose
+// value is markup the server built has to say "raw".
 
 const ndTables = (function () {
   const esc = function (s) {
@@ -370,7 +372,9 @@ const ndTables = (function () {
      *   parameter; args.key takes the value from a row key instead of the cell;
      *   args.show names a row key for the label; args.blank is sent when the value is
      *   empty; args.blankText, when given, is shown instead of empty text;
-     *   args.capitalize upper-cases the label's first letter
+     *   args.capitalize upper-cases the label's first letter; args.onlyIf names a row
+     *   key that must be truthy for the link to render at all, otherwise the cell is
+     *   shown plain (escaped label, no link)
      * @param {{[key: string]: string}} urls the URL prefixes from data-nd-urls; reads the URL named by args.report
      * @returns {Function} the DataTables render function
      */
@@ -384,6 +388,7 @@ const ndTables = (function () {
         let text = shown == null || shown === '' ? args.blankText || '' : shown;
         text = String(text);
         if (args.capitalize) text = text.charAt(0).toUpperCase() + text.slice(1);
+        if (args.onlyIf && !get(row, args.onlyIf)) return esc(text);
         return link(withQuery(reportUrl, args.param + '=' + enc(sent)), esc(text));
       };
     },
@@ -784,7 +789,8 @@ const ndTables = (function () {
   /**
    * Builds one DataTable from a table element's data-nd-table and data-nd-urls
    * attributes, resolving each column's render spec and the table's drawCallback and
-   * initComplete against the renderer and callback registries.
+   * initComplete against the renderer and callback registries. A column of JSON rows
+   * that names no render is given the escape renderer.
    * @param {HTMLTableElement} table the <table> element carrying data-nd-table (and optionally data-nd-urls, data-nd-data)
    * @param {Element} [root] the just-swapped htmx fragment root, if any, searched first
    *   for a data-nd-data JSON block before falling back to the whole document
@@ -803,8 +809,13 @@ const ndTables = (function () {
     Object.keys(spec).forEach(function (k) {
       if (k !== 'customReport' && k !== 'defaults') config[k] = spec[k];
     });
+    // DataTables writes a cell as HTML, hidden columns included. JSON rows
+    // hold text, so they escape by default. Cells read from the page are
+    // already markup.
+    const rowsAreJson = Boolean(config.ajax || config.data || table.dataset.ndData);
     (config.columns || []).forEach(function (col) {
-      if (col.render) col.render = resolveRenderer(col.render, urls, table);
+      const render = col.render || (rowsAreJson && 'escape');
+      if (render) col.render = resolveRenderer(render, urls, table);
     });
     if (config.drawCallback) config.drawCallback = resolveCallback(config.drawCallback, urls, table);
     if (config.initComplete) config.initComplete = resolveCallback(config.initComplete, urls, table);

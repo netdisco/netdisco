@@ -192,6 +192,10 @@ ndPages.admin = {
               ndToast.error('Failed to delete record');
               htmx.trigger('#' + tab + '_form', 'submit');
             }
+            else if (res.status == 409) {
+              // a refusal that says what to change first
+              res.text().then(function (reason) { ndToast.error(reason) });
+            }
             else {
               ndToast.error('Failed to update record');
             }
@@ -288,7 +292,9 @@ function nd_token_fields(select) {
   if (cell) { cell.classList.toggle('nd_center-middle-cell', token); cell.classList.toggle('nd_center-cell', !token) }
   if (hint) hint.hidden = !token;
   if (btn) btn.hidden = !token;
-  if (ips) { ips.disabled = !token; if (!token) ips.value = '' }
+  // a name the user holds stays whatever the method, so that it is posted
+  var held = !!ips && ips.hasAttribute('data-nd-held');
+  if (ips && !held) { ips.disabled = !token; if (!token) ips.value = '' }
 }
 function nd_portctl_render(select) {
   var held = 0;

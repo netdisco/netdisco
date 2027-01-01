@@ -16,8 +16,7 @@ SELECT 'different names' AS finding,
        array_agg(DISTINCT m.vrf ORDER BY m.vrf) AS vrfs,
        count(DISTINCT m.ip)::integer AS devices,
        'domain holds ' || array_to_string(array_agg(DISTINCT m.vrf ORDER BY m.vrf), ', ') AS detail,
-       ARRAY[d.id] AS domain_ids,
-       (SELECT string_agg(x.name || ' (#' || x.id || ')', ', ' ORDER BY x.id) FROM l3_domain x WHERE x.id = ANY(ARRAY[d.id])) AS domains
+       ARRAY[d.id] AS domain_ids
   FROM l3_domain_member m
   JOIN l3_domain d ON d.id = m.domain_id
  WHERE m.vrf <> ''
@@ -32,8 +31,7 @@ SELECT 'similar names' AS finding,
        array_agg(DISTINCT m.vrf ORDER BY m.vrf) AS vrfs,
        count(DISTINCT m.ip)::integer AS devices,
        'case or punctuation' AS detail,
-       array_agg(DISTINCT m.domain_id ORDER BY m.domain_id) AS domain_ids,
-       (SELECT string_agg(x.name || ' (#' || x.id || ')', ', ' ORDER BY x.id) FROM l3_domain x WHERE x.id = ANY(array_agg(DISTINCT m.domain_id ORDER BY m.domain_id))) AS domains
+       array_agg(DISTINCT m.domain_id ORDER BY m.domain_id) AS domain_ids
   FROM l3_domain_member m
   JOIN l3_domain d ON d.id = m.domain_id
  WHERE m.vrf <> ''
@@ -48,8 +46,7 @@ SELECT 'shared RD' AS finding,
        array_agg(DISTINCT v.vrf ORDER BY v.vrf) AS vrfs,
        count(DISTINCT v.ip)::integer AS devices,
        'RD ' || v.rd AS detail,
-       array_agg(DISTINCT m.domain_id ORDER BY m.domain_id) AS domain_ids,
-       (SELECT string_agg(x.name || ' (#' || x.id || ')', ', ' ORDER BY x.id) FROM l3_domain x WHERE x.id = ANY(array_agg(DISTINCT m.domain_id ORDER BY m.domain_id))) AS domains
+       array_agg(DISTINCT m.domain_id ORDER BY m.domain_id) AS domain_ids
   FROM device_vrf v
   JOIN l3_domain_member m ON m.ip = v.ip AND m.vrf = v.vrf
   JOIN l3_domain d ON d.id = m.domain_id
@@ -63,8 +60,7 @@ SELECT 'linked, one subnet' AS finding,
        ARRAY[p.lo_vrf, p.hi_vrf] AS vrfs,
        2 AS devices,
        'subnet ' || p.subnet || ' between ' || host(p.lo_ip) || ' and ' || host(p.hi_ip) AS detail,
-       NULLIF(array_remove(ARRAY[p.lo_domain, p.hi_domain], NULL), '{}') AS domain_ids,
-       (SELECT string_agg(x.name || ' (#' || x.id || ')', ', ' ORDER BY x.id) FROM l3_domain x WHERE x.id = ANY(NULLIF(array_remove(ARRAY[p.lo_domain, p.hi_domain], NULL), '{}'))) AS domains
+       NULLIF(array_remove(ARRAY[p.lo_domain, p.hi_domain], NULL), '{}') AS domain_ids
   FROM (
     SELECT DISTINCT
            CASE WHEN l.a_ip < l.b_ip THEN l.a_ip ELSE l.b_ip END AS lo_ip,
@@ -116,8 +112,6 @@ __PACKAGE__->add_columns(
   { data_type => "text", is_nullable => 0 },
   "domain_ids",
   { data_type => "integer[]", is_nullable => 1 },
-  "domains",
-  { data_type => "text", is_nullable => 1 },
 );
 
 1;

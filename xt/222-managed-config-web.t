@@ -51,6 +51,8 @@ my $OUT = '192.0.2.99';
 setting('no_auth'     => 1);
 # only requests that send X-REMOTE_USER (the admin route subtests) use it
 set trust_x_remote_user => 1;
+# X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer
+$ENV{REMOTE_ADDR} = '127.0.0.1';
 setting('tenant_tags' => ['east']);
 config->{'portctl_by_role'} = {};
 capture_yaml_settings();
@@ -152,6 +154,9 @@ subtest 'web__named_host_acls__appear_in_the_group_typeahead' => sub {
   sub hri { return $_[0] }
   sub all { return ({ username => 'someone', fullname => 'Some One' }) }
   sub host_acl_names { return () }
+  # no user's token is limited to the name an ACL is renamed to
+  sub get_column { return bless {}, 'FakeRS::NoNames' }
+  sub FakeRS::NoNames::all { return () }
   sub AUTOLOAD { our $AUTOLOAD; return if $AUTOLOAD =~ /DESTROY$/; return $_[0] }
 }
 

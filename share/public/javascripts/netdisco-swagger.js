@@ -43,6 +43,9 @@
     // this host. A path-prefixed deployment still ends in /swagger.json.
     if (!resolved.pathname.endsWith('/swagger.json')) return null;
 
+    // only a path on this server
+    if (resolved.pathname.startsWith('//')) return null;
+
     // The path rather than resolved.href, so the topbar URL field stays short.
     return resolved.pathname + resolved.search;
   }

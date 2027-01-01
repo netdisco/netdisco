@@ -44,7 +44,7 @@ subtest 'parse_max_workers__operand_that_is_not_a_number__counts_for_no_workers'
 
 subtest 'parse_max_workers__documented_forms__give_the_expected_count' => sub {
   my %expected = (
-    'auto'     => 'auto',
+    'auto'     => $ncpu,
     'auto*1.5' => int($ncpu * 1.5 + 0.5),
     'auto/2.0' => int($ncpu / 2.0 + 0.5),
     'auto+3'   => $ncpu + 3,

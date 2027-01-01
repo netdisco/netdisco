@@ -4,9 +4,12 @@ use strict;
 use warnings;
 
 # The L3 Domains report lists every named VRF of every device, with the domain
-# it landed in, why, and the evidence it carries (RD, route targets, I-SID), so
-# an operator can see why a VRF is in a domain or is not; ?domain=<ids> limits
-# it to those domains.
+# it landed in and how it was grouped (one label, "name (grouping)"), and the
+# evidence it carries (RD, route targets, I-SID), so an operator can see why a
+# VRF is in a domain or is not; ?domain=<ids> limits it to those domains. The
+# CSV keeps a separate Why grouped column; the table does not.
+# A requested id with no domain (a regroup deleted it) stays a selected option,
+# so a stale link shows an empty report rather than the whole one.
 # Domain names repeat (each is only the commonest VRF name inside it), so a
 # domain is chosen by id. CI has no database: the id parsing is checked
 # directly and the templates are rendered with fixed rows.
@@ -14,6 +17,7 @@ use warnings;
 BEGIN { $ENV{DANCER_ENVDIR} = '/dev/null'; }
 
 use Test::More 0.88;
+use Try::Tiny;
 use App::Netdisco;
 use Dancer ':syntax';
 use App::Netdisco::Web::Plugin::Report::L3Domains;
@@ -54,9 +58,9 @@ subtest 'domain_ids__param__positive_integers_only' => sub {
 
 my @vrf_rows = (
   { ip => '172.20.20.93', dns => 'leaf3.lab.example', device_name => 'leaf3', vrf => 'blue', domain_id => 8,
-    domain => 'blue (#8)', grouped_by => 'shared L3 I-SID 30002', rd => undef, rt_import => [], rt_export => [], l3_isid => 30002 },
+    domain => 'blue (I-SID 30002)', grouped_by => 'shared L3 I-SID 30002', rd => undef, rt_import => [], rt_export => [], l3_isid => 30002 },
   { ip => '172.20.20.191', dns => undef, device_name => 'r9', vrf => 'blue', domain_id => 1,
-    domain => 'blue (#1)', grouped_by => 'same name blue', rd => '80:2', rt_import => ['65010:1'],
+    domain => 'blue (same name)', grouped_by => 'same name blue', rd => '80:2', rt_import => ['65010:1'],
     rt_export => ['65010:1', '65010:2'], l3_isid => undef },
   { ip => '172.20.20.192', dns => undef, device_name => undef, vrf => 'blue', domain_id => undef,
     domain => 'not grouped', grouped_by => undef, rd => '80:3', rt_import => [], rt_export => [], l3_isid => undef },
@@ -74,7 +78,7 @@ subtest 'template__vrf_rows__json_block_and_renderers' => sub {
   is_deeply from_json(json_block($html))->[1]{rt_export}, ['65010:1', '65010:2'], 'rows travel as JSON';
   my ($table) = $html =~ m{data-nd-table='(.*?)'}s;
   my @cols = @{ from_json($table)->{columns} };
-  is_deeply [ map { $_->{data} } @cols ], [qw/ip vrf domain grouped_by rd rt_import rt_export l3_isid/], 'column order';
+  is_deeply [ map { $_->{data} } @cols ], [qw/ip vrf domain rd rt_import rt_export l3_isid/], 'column order';
   my %render = map { $_->{data} => $_->{render} } @cols;
   is_deeply $render{ip}, { name => 'deviceLink', tab => 'addresses',
     label => { dns => 'dns', name => 'device_name', ip => 'ip' } }, 'device link, house label';
@@ -82,10 +86,12 @@ subtest 'template__vrf_rows__json_block_and_renderers' => sub {
     key => 'domain_id', show => 'domain' }, 'domain by id';
   is_deeply $render{rt_import}, { name => 'join', key => 'rt_import', with => ', ' }, 'import RTs joined';
   is_deeply $render{rt_export}, { name => 'join', key => 'rt_export', with => ', ' }, 'export RTs joined';
-  is $render{$_}, 'escape', "$_ is text" for qw/vrf grouped_by rd l3_isid/;
+  is $render{$_}, 'escape', "$_ is text" for qw/vrf rd l3_isid/;
   like $html, qr{"device":\s*"/device"}, 'device url';
   like $html, qr{"report_l3domains":\s*"/report/l3domains"}, 'report url';
-  like $html, qr{<th>Why grouped</th>}, 'reason heading';
+  like $html, qr{<th>L3 Domain \(grouping\)</th>}, 'domain heading';
+  unlike $html, qr{Why grouped}, 'no reason column';
+  unlike $html, qr{\(#\d+\)}, 'no domain id on screen';
   unlike $html, qr{<tbody>}, 'no server-rendered rows';
 };
 
@@ -106,8 +112,7 @@ subtest 'vrf_search__every_named_vrf__with_or_without_a_domain' => sub {
   is_deeply $attrs->{join}, [ 'device', { l3_member => 'domain' } ], 'device, then its membership';
   my $rel = App::Netdisco::DB::Result::DeviceVrf->relationship_info('l3_member');
   is $rel->{attrs}{join_type}, 'LEFT', 'a VRF with no member row is kept';
-  like ${ $attrs->{select}[ (grep { $attrs->{as}[$_] eq 'domain' } 0 .. $#{ $attrs->{as} })[0] ] },
-    qr/'not grouped'/, 'and labeled not grouped';
+  ok !scalar(grep { $_ eq 'domain' } @{ $attrs->{as} }), 'the label is attached afterwards, not selected';
   like ${ $attrs->{select}[ (grep { $attrs->{as}[$_] eq 'grouped_by' } 0 .. $#{ $attrs->{as} })[0] ] },
     qr/'set by vrf_domains'/, 'a manual member says so';
   my ($only) = $search->([7, 16]);
@@ -140,30 +145,76 @@ subtest 'vrf_search__ungrouped__filters_to_no_member_row' => sub {
 subtest 'csv__vrf_rows__render' => sub {
   my ($csv, $error) = render_template('ajax/report/l3domains_csv.tt', { results => \@vrf_rows });
   is $error, undef, 'renders';
-  like $csv, qr/^Device,"Device IP",VRF,Domain,"Why grouped",RD,"Import RTs","Export RTs",I-SID$/m, 'header';
+  like $csv, qr/^Device,"Device IP",VRF,Domain,"Why grouped",RD,"Import RTs","Export RTs",I-SID$/m, 'header keeps Why grouped';
   like $csv, qr/^172\.20\.20\.192,172\.20\.20\.192,blue,"not grouped",,80:3,,,$/m, 'a VRF in no domain, labeled by address';
-  like $csv, qr/^r9,172\.20\.20\.191,blue,"blue \(#1\)","same name blue",80:2,65010:1,"65010:1,65010:2",$/m, 'row';
+  like $csv, qr/^r9,172\.20\.20\.191,blue,"blue \(same name\)","same name blue",80:2,65010:1,"65010:1,65010:2",$/m, 'row';
 };
 
 # the report page loads its content by submitting its sidebar form, so
 # ?domain= reaches the content only through a field of that form
-subtest 'sidebar__domains__selectable_by_id_labelled_with_evidence' => sub {
+subtest 'sidebar__domains__selectable_by_id_labelled_with_grouping' => sub {
   my ($html, $error) = render_template('sidebar/report/l3domains.tt', {
     report => { tag => 'l3domains' },
     l3domain_list => [
-      { id => 7, name => 'red', evidence => 'shared L3 I-SID 30001' },
-      { id => 16, name => 'red', evidence => 'same name red' },
-      { id => 2, name => '<b>x</b>', evidence => 'same name <b>x</b>' },
+      { id => 7, name => 'red', label => 'red (I-SID 30001)' },
+      { id => 16, name => 'red', label => 'red (same name)' },
+      { id => 2, name => '<b>x</b>', label => '<b>x</b> (same name)' },
     ],
     l3domain_lkp => { 16 => 1 },
   });
   is $error, undef, 'renders';
   (my $flat = $html) =~ s/\s+/ /g;
   like $flat, qr{<select[^>]* multiple name="domain"}, 'a multi-select named domain';
-  like $flat, qr{<option value="7">red \(shared L3 I-SID 30001\)</option>}, 'two domains of one name told apart';
-  like $flat, qr{<option value="16" selected="selected">red \(same name red\)</option>}, 'the domains asked for are selected';
+  like $flat, qr{<p class="nd_sidebar-title"><em>L3 domains</em></p>}, 'title';
+  like $flat, qr{<select.*?<option value="blank"[^>]*>not grouped</option> <option value="7"}, 'not grouped stays first';
+  like $flat, qr{<option value="7">red \(I-SID 30001\)</option>}, 'two domains of one name told apart';
+  like $flat, qr{Show</button>}, 'button text';
+  unlike $flat, qr{Show Members}, 'old button text gone';
+  like $flat, qr{<option value="16" selected="selected">red \(same name\)</option>}, 'the domains asked for are selected';
   like $flat, qr{&lt;b&gt;x&lt;/b&gt;}, 'escaped';
   unlike $flat, qr{<b>x</b>}, 'no raw markup';
+};
+
+subtest 'sidebar__ungrouped_request__not_grouped_option_selected_and_sent_as_blank' => sub {
+  my $tokens = {};
+  {
+    # the hook is the registered one; only the summary query, which needs a
+    # database, is replaced
+    no warnings 'redefine';
+    local *App::Netdisco::Web::Plugin::Report::L3Domains::_summary = sub { () };
+    # SERVER_NAME and SERVER_PORT keep uri_for from warning about undef
+    try {
+      Dancer::SharedData->request( Dancer::Request->new_for_request(
+        GET => '/report/l3domains', { domain => 'blank' }, undef, undef,
+        { SERVER_NAME => 'localhost', SERVER_PORT => 80 } ) );
+      $_->($tokens) for @{ Dancer::Factory::Hook->instance->get_hooks_for('before_template_render') };
+    }
+    catch { fail("before_template hook died: $_") }
+    finally { Dancer::SharedData->request(undef); };
+  }
+  is_deeply $tokens->{l3domain_lkp}, {}, 'the hook set the lookup';
+  is $tokens->{l3domain_ungrouped}, 1, 'and flagged the ungrouped request';
+  my ($html, $error) = render_template('sidebar/report/l3domains.tt', {
+    report => { tag => 'l3domains' },
+    %$tokens,
+    l3domain_list => [ { id => 7, name => 'red', label => 'red (same name)' } ],
+  });
+  is $error, undef, 'renders';
+  (my $flat = $html) =~ s/\s+/ /g;
+  like $flat, qr{<option value="blank" selected="selected">not grouped</option>}, 'selected, so the form sends domain=blank';
+  like $flat, qr{<option value="7">red}, 'domains stay unselected';
+  ($html) = render_template('sidebar/report/l3domains.tt', {
+    report => { tag => 'l3domains' }, l3domain_list => [], l3domain_lkp => {},
+  });
+  like $html, qr{<option value="blank">not grouped}, 'offered but not selected otherwise';
+};
+
+subtest 'summary_rows__fixture_rows__label_only_no_helper_keys' => sub {
+  my @rows = App::Netdisco::Web::Plugin::Report::L3Domains::summary_rows(
+    { id => 7, name => 'red', inferred_name => 'isid:30001', reason => 'shared L3 I-SID 30001' },
+    { id => 9, name => 'legacy', inferred_name => undef, reason => undef } );
+  is_deeply \@rows, [ { id => 7, name => 'red', label => 'red (I-SID 30001)' },
+                      { id => 9, name => 'legacy', label => 'legacy' } ], 'id, name and label only';
 };
 
 subtest 'domain_lookup__param__selected_ids' => sub {
@@ -171,6 +222,40 @@ subtest 'domain_lookup__param__selected_ids' => sub {
   is_deeply $lkp->('7,16'), { 7 => 1, 16 => 1 }, 'from a comma list';
   is_deeply $lkp->(['7', '16']), { 7 => 1, 16 => 1 }, 'from the select';
   is_deeply $lkp->(undef), {}, 'none';
+};
+
+subtest 'with_missing_domains__ids_not_listed__shown_first_as_not_existing' => sub {
+  my $with = \&App::Netdisco::Web::Plugin::Report::L3Domains::with_missing_domains;
+  my @listed = ( { id => 7, name => 'red', label => 'red (same name)' } );
+  is_deeply [ $with->( [ 18, 7, 3 ], @listed ) ],
+    [ { id => 18, name => '', label => 'L3 domain 18 (does not exist)' },
+      { id => 3, name => '', label => 'L3 domain 3 (does not exist)' },
+      @listed ], 'unknown ids first, in the order asked, listed ones kept';
+  is_deeply [ $with->( [7], @listed ) ], \@listed, 'nothing added for a listed id';
+  is_deeply [ $with->( [], @listed ) ], \@listed, 'nothing added with no ids';
+};
+
+subtest 'sidebar__deleted_domain_requested__selected_so_the_report_is_empty' => sub {
+  my $tokens = {};
+  {
+    no warnings 'redefine';
+    local *App::Netdisco::Web::Plugin::Report::L3Domains::_summary
+      = sub { ( { id => 7, name => 'red', label => 'red (same name)' } ) };
+    try {
+      Dancer::SharedData->request( Dancer::Request->new_for_request(
+        GET => '/report/l3domains', { domain => '18' }, undef, undef,
+        { SERVER_NAME => 'localhost', SERVER_PORT => 80 } ) );
+      $_->($tokens) for @{ Dancer::Factory::Hook->instance->get_hooks_for('before_template_render') };
+    }
+    catch { fail("before_template hook died: $_") }
+    finally { Dancer::SharedData->request(undef); };
+  }
+  my ($html, $error) = render_template('sidebar/report/l3domains.tt',
+    { report => { tag => 'l3domains' }, %$tokens });
+  is $error, undef, 'renders';
+  (my $flat = $html) =~ s/\s+/ /g;
+  like $flat, qr{<option value="blank">not grouped</option> <option value="18" selected="selected">L3 domain 18 \(does not exist\)</option> <option value="7">red},
+    'selected, so the form sends domain=18 and the report filters to nothing';
 };
 
 done_testing;

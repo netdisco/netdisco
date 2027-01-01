@@ -134,4 +134,19 @@ subtest 'snmp_vrf_context__never_concatenates_community_at_name' => sub {
   unlike $body, qr/'\@'\s*\./, 'no community . "@" . name concatenation';
 };
 
+subtest 'snmp_vrf_context__percent_in_the_vrf_name__is_kept_as_text' => sub {
+  my %community_for = (
+    '%s@50%off'     => 'labro@50%off',
+    '%s@a%999999d'  => 'labro@a%999999d',
+    '%s@50%%off'    => 'labro@50%off', # doubled, as the Nexus class does
+    'red%n@%s'      => 'red%n@labro',
+  );
+  foreach my $template (sort keys %community_for) {
+    my $snmp = FakeSNMP->new;
+    snmp_vrf_context($snmp, $device,
+      { name => 'x', contexts => [{ kind => 'vrf', id => 'x', v2c => $template }] });
+    is $snmp->{updates}[0]{Community}, $community_for{$template}, $template;
+  }
+};
+
 done_testing;

@@ -32,9 +32,9 @@ my @PAGES = (
   { view => 'search.tt', key => '_search_tabs', kind => 'search' },
 );
 
-# render_if gates device.tt's pane loop, so without it the forms render and the
-# panes and indicators they point at do not.
-my @TABS = map {; +{ tag => $_, render_if => 1 } } qw/ports netmap vlan/;
+# render_if gates all three device.tt loops (form, link and pane), so a tab
+# without one renders nothing. It is called with the device, so it must be a sub.
+my @TABS = map {; +{ tag => $_, render_if => sub { 1 } } } qw/ports netmap vlan/;
 
 foreach my $page (@PAGES) {
     subtest "$page->{view}__every_tab_form__carries_the_htmx_attributes" => sub {

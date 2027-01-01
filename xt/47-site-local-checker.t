@@ -113,7 +113,8 @@ subtest 'scan_site_local__column_asks_for_the_natural_sort__reports_it' => sub {
       ),
     );
 
-    my @findings = scan_site_local({ paths => ["$tree"] });
+    my @findings =
+      scan_site_local({ paths => ["$tree"], rules => ['natural-js'] });
 
     is scalar @findings, 3, 'every spelling is caught'
       or diag explain \@findings;
@@ -462,6 +463,90 @@ subtest 'scan_site_local__table_carries_the_sticky_class__reports_nothing' => su
       'the class the stylesheet sticks is the replacement, not a finding';
 };
 
+subtest 'scan_site_local__json_column_names_no_render__reports_the_text_default' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/report/custom.tt' => join("\n",
+        q{data-nd-table='{"columns":[{"data":"name"},{"data":"total","searchable":false}]}'>},
+        '    { "data": "vendor", "orderable": false, "className": "nd_center" },',
+      ),
+    );
+
+    my @findings = scan_site_local({ paths => ["$tree"] });
+
+    is scalar @findings, 2, 'one finding for each line with such a column'
+      or diag explain \@findings;
+    is_deeply [ map { $_->{rule} } @findings ],
+      [ ('table-column-render') x 2 ], 'attributed to the render default';
+    is $findings[0]{release}, '2.123000', 'naming the release that changed it';
+    like $findings[0]{advice}, qr/"escape".*"raw"/s, 'and both renderers to choose from';
+};
+
+subtest 'scan_site_local__json_column_names_a_render__reports_nothing' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/report/custom.tt' => join("\n",
+        q{data-nd-table='{"columns":[{"data":"name","render":"escape"},{"render":"raw","data":"link"}]}'>},
+        '    { "data": "ip", "render": {"name":"deviceLink","label":{"dns":"dns"}} },',
+        '    {"data":"port",',
+        '      "render": "escape"},',
+        '    { "orderable": false },',
+      ),
+    );
+
+    is_deeply [ scan_site_local({ paths => ["$tree"] }) ], [],
+      'a column that names its render, or no data, is not a finding';
+};
+
+subtest 'scan_site_local__users_copy_lists_only_known_acls__reports_the_missing_option' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/admintask/users.tt' => join("\n",
+        '        [% IF host_group_acls.size > 0 %]',
+        '          <select class="form-select nd_allowed_ips_field" data-form="update" name="token_acl">',
+      ),
+    );
+
+    my @findings = scan_site_local({ paths => ["$tree"] });
+
+    is scalar @findings, 1, 'one finding'
+      or diag explain \@findings;
+    is $findings[0]{rule}, 'users-token-acl-option', 'attributed to the token_acl select';
+    is $findings[0]{line}, 1, 'on the line of the condition';
+    like $findings[0]{advice}, qr/Re-copy the select/, 'advice says what to do';
+};
+
+subtest 'scan_site_local__users_copy_shows_a_held_acl__reports_nothing' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/admintask/users.tt' =>
+        '        [% IF host_group_acls.size > 0 OR row.token_acl %]',
+    );
+
+    is_deeply [ scan_site_local({ paths => ["$tree"] }) ], [],
+      'the shipped condition is not a finding';
+};
+
+subtest 'scan_site_local__users_copy_disables_select_for_password_users__reports_it' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/admintask/users.tt' =>
+        '<select name="token_acl" [% IF NOT row.token_auth_only %]disabled[% END %]>',
+    );
+
+    my @findings = scan_site_local({ paths => ["$tree"] });
+
+    is scalar @findings, 1, 'one finding'
+      or diag explain \@findings;
+    is $findings[0]{rule}, 'users-token-acl-held', 'attributed to the token_acl select';
+    like $findings[0]{advice}, qr/Re-copy the select/, 'advice says what to do';
+};
+
+subtest 'scan_site_local__users_copy_enables_select_for_a_held_acl__reports_nothing' => sub {
+    my $tree = site_local_tree(
+      'views/ajax/admintask/users.tt' =>
+        '<select name="token_acl" [% IF row.token_acl %]data-nd-held[% ELSIF NOT row.token_auth_only %]disabled[% END %]>',
+    );
+
+    is_deeply [ scan_site_local({ paths => ["$tree"] }) ], [],
+      'the shipped select is not a finding';
+};
+
 subtest 'scan_site_local__several_files_and_rules__sorts_by_path_then_line' => sub {
     my $tree = site_local_tree(
       'views/b.tt' => "he.encode(x);\n",
@@ -502,11 +587,12 @@ subtest 'scan_site_local__path_does_not_exist__returns_nothing_and_lives' => sub
 subtest 'site_local_rules__called__describes_every_rule_the_scan_applies' => sub {
     my @rules = App::Netdisco::Util::SiteLocal::site_local_rules();
 
-    is scalar @rules, 30, 'thirty rules ship in this release';
+    is scalar @rules, 34, 'thirty-four rules ship in this release';
     is_deeply [ sort map { $_->{name} } @rules ],
       [ 'csv-download-link', 'csv-download-target',
         'datatabledefaults-include', 'datatables-js-renamed',
-        'daterange-input-id', 'daterangepicker-removed', 'do-search',
+        'daterange-input-id', 'daterangepicker-removed', 'device-tab-render-if',
+        'do-search',
         'floatthead-js', 'has-sidebar-global', 'he-js', 'history-js',
         'history-replay', 'htmx-abort-trigger', 'jquery-deserialize',
         'jquery-removed', 'jquery-ui-autocomplete', 'jquery-ui-removed',
@@ -514,7 +600,8 @@ subtest 'site_local_rules__called__describes_every_rule_the_scan_applies' => sub
         'nd-submit', 'page-script-include', 'page-title-globals',
         'portcontrol-js-renamed', 'ports-row-keys', 'sidebar-reset-target',
         'tab-page-shadow',
-        'tab-sync-attribute', 'toastr-removed' ],
+        'tab-sync-attribute', 'table-column-render', 'toastr-removed',
+        'users-token-acl-held', 'users-token-acl-option' ],
       'named as the report cites them, file rules included';
     ok !(grep { !length($_->{advice} || '') } @rules),
       'and every rule carries remediation advice';
@@ -676,6 +763,23 @@ subtest 'scan_shadowed_files__search_copy_without_the_reset_id__reports_nothing'
     is scalar scan_shadowed_files(
       { paths => ["$tree"], rules => ['sidebar-reset-target'] }), 0,
       'the reset link belongs to the device page alone';
+};
+
+subtest 'device_tab_render_if__old_copy__reported' => sub {
+    my $tree = site_local_tree(
+      'device.tt' => qq{[% NEXT UNLESS tab.render_if %]\n});
+
+    my @findings = scan_shadowed_files(
+      { paths => ["$tree"], rules => ['device-tab-render-if'] });
+
+    is scalar @findings, 1, 'one finding for a copy that omits the device';
+    is $findings[0]{rule}, 'device-tab-render-if', 'named the rule';
+
+    my $current = site_local_tree('device.tt' =>
+      qq{[% NEXT UNLESS tab.render_if(netdisco_device) %]\n});
+    is scalar scan_shadowed_files(
+      { paths => ["$current"], rules => ['device-tab-render-if'] }), 0,
+      'a copy that passes the device is not a finding';
 };
 
 subtest 'scan_shadowed_files__page_copy_without_hx_sync__reports_the_uncancelled_request' => sub {

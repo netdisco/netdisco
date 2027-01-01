@@ -14,7 +14,6 @@ use URI ();
 use HTTP::Status ();
 use Socket6 (); # to ensure dependency is met
 use HTML::Entities (); # to ensure dependency is met
-use URI::QueryParam (); # part of URI, to add helper methods
 use URI::Escape 'uri_escape_utf8';
 use MIME::Base64 'encode_base64';
 use Path::Class 'dir';
@@ -25,6 +24,7 @@ use Storable 'dclone';
 use URI::Based;
 
 use App::Netdisco::Util::Web qw/
+  add_query_params
   escape_results_token
   interval_to_daterange
   page_title
@@ -33,6 +33,7 @@ use App::Netdisco::Util::Web qw/
   request_is_api
   request_is_api_report
   request_is_api_search
+  request_is_sidebar_link
   tacacs_startup_warning
 /;
 use App::Netdisco::Util::Permission 'permitted_by_acl';
@@ -40,6 +41,7 @@ use App::Netdisco::Util::Port 'device_acl_by_role_check';
 use App::Netdisco::Util::PostgresFloor 'warn_postgres_floor_all_tenants';
 use App::Netdisco::Util::SiteLocal qw/scan_shadowed_files site_local_paths/;
 use App::Netdisco::Util::SNMPText 'scan_config_encoding';
+use App::Netdisco::Util::Token 'is_old_session_key';
 
 BEGIN {
   no warnings 'redefine';
@@ -67,6 +69,15 @@ BEGIN {
               message => $body,
               code => $status || 500)->render()
       )->throw;
+  };
+
+  # without a login, answer as if show_errors was off
+  my $render_html = \&Dancer::Error::_render_html;
+  *Dancer::Error::_render_html = sub {
+      my $self = shift;
+      return Dancer::Renderer->render_error($self->code)
+        if setting('show_errors') and not App::Netdisco::Web::AuthN::may_see_error_details();
+      return $self->$render_html(@_);
   };
 
   # behind_proxy is documented as a setting nobody needs, since
@@ -111,10 +122,14 @@ BEGIN {
     my $self = shift;
     $self->_build_path() unless $self->{path};
 
-    if (vars->{'tenant'} and $self->{path} !~ m{/t/}) {
+    if (vars->{'tenant'}) {
         my $path = $self->{path};
         my $base = setting('path');
         my $tenant = '/t/' . vars->{'tenant'};
+
+        # only the start counts, as a port name may hold the same text
+        my $prefix = (($base ne '/') ? $base : '') . $tenant;
+        return $path if $path =~ m{^\Q$prefix\E(?:/|$)};
 
         $tenant = ($base . $tenant) if $base ne '/';
         $tenant .= '/' if $base eq '/';
@@ -125,25 +140,46 @@ BEGIN {
     return $self->{path};
   };
 
+  # cookies in the older format are refused
+  *Dancer::Session::Cookie::_old_retrieve = sub { return };
+
+  # the hooks that reset_all runs, of which one clears the session, do not run
+  # while the last response is still marked as halted
+  my $reset_all = \&Dancer::SharedData::reset_all;
+  *Dancer::SharedData::reset_all = sub {
+      Dancer::SharedData::reset_response();
+      return $reset_all->(@_);
+  };
+
   # implement same_site
   # from https://github.com/PerlDancer/Dancer-Session-Cookie/issues/20
   *Dancer::Session::Cookie::_cookie_params = sub {
       my $self     = shift;
       my $name     = $self->session_name;
-      my $duration = $self->_session_expires_as_duration;
+      my $secure   = setting('session_secure');
+      $secure = (request->env->{'psgi.url_scheme'} || '') eq 'https'
+        if ($secure || '') =~ m/\A\s*auto\s*\z/i;
       my %cookie   = (
           name      => $name,
           value     => $self->_cookie_value,
           path      => setting('session_cookie_path') || '/',
           domain    => setting('session_domain'),
-          secure    => setting('session_secure'),
+          secure    => $secure,
           http_only => setting("session_is_http_only") // 1,
           same_site => setting("session_same_site"),
       );
-      if ( defined $duration ) {
-          $cookie{expires} = time + $duration;
-      }
+      # no expires here: session_expires is enforced on the server, and a date
+      # would keep the cookie after the browser closes
       return %cookie;
+  };
+
+  # 0 is no limit, as in other settings, and true is the default
+  my $expires_as_duration = \&Dancer::Session::Cookie::_session_expires_as_duration;
+  *Dancer::Session::Cookie::_session_expires_as_duration = sub {
+      my $setting = setting('session_expires') or return;
+      return 86_400 if $setting eq '1';
+      my $duration = $expires_as_duration->(@_);
+      return ($duration > 0 ? $duration : undef);
   };
 }
 
@@ -279,6 +315,10 @@ eval {
   my $skey = $sessions->find({id => 'dancer_session_cookie_key'});
   setting('session_cookie_key' => $skey->get_column('a_session')) if $skey;
 };
+warning 'The key for web sessions is in an older format and should be replaced.'
+  .' Run netdisco-deploy and update the database schema (or with Docker, update the images'
+  .' and recreate the containers), then restart netdisco-web.'
+  if is_old_session_key(setting('session_cookie_key'));
 Dancer::Session::Cookie::init(session);
 
 # workaround for https://github.com/PerlDancer/Dancer/issues/935
@@ -341,7 +381,8 @@ hook 'before' => sub {
   if (param('tab') and ($key !~ m/ajax/)) {
       $key .= ('/' . param('tab'));
   }
-  $key =~ s|.*/(\w+)/(\w+)$|${1}_${2}|;
+  # anchored, and across lines
+  $key =~ s|\A.*/(\w+)/(\w+)$|${1}_${2}|s;
 
   # the admin pages are served from /admin/<task> but their sidebar options
   # are configured, and read by the sidebar templates, under admintask_<task>
@@ -349,8 +390,11 @@ hook 'before' => sub {
 
   var(sidebar_key => $key);
 
-  # trim whitespace
-  params->{'q'} =~ s/^\s+|\s+$//g if param('q');
+  # trim whitespace, one end at a time
+  if (param('q')) {
+    params->{'q'} =~ s/^\s+//;
+    params->{'q'} =~ s/\s+$//;
+  }
 
   # copy sidebar defaults into vars so we can mess about with it
   foreach my $sidebar (keys %{setting('sidebar_defaults')}) {
@@ -374,8 +418,25 @@ hook 'before_template' => sub {
 
   # update defaults to contain the passed url params
   # (this follows initial copy from config.yml, then cookie restore)
-  var('sidebar_defaults')->{var('sidebar_key')}->{$_} = param($_)
-    for keys %{ var('sidebar_defaults')->{var('sidebar_key')} || {} };
+  my $key = var('sidebar_key');
+  my $defaults = var('sidebar_defaults')->{$key} || {};
+
+  # An option missing from a form's address is a checkbox left unticked, but
+  # one missing from a link (a bookmark, an external link, a search redirect)
+  # is not a choice at all. Reading it as off blanked the sidebar: every Ports
+  # column off, and "free if down for" fell back to its first choices, 1 day,
+  # which the Ports tab then saved in its cookie. A link sets what it names.
+  my $from_link = request_is_sidebar_link($key);
+
+  # A link to a port (f) wants that port, so a saved "Not" or "Partial Match"
+  # is left out. "Not" would show every port but the one the link is for.
+  @$defaults{qw/invert partial/} = ()
+    if $from_link and $key eq 'device_ports' and length(param('f') // '');
+
+  foreach my $opt (keys %$defaults) {
+      next if $from_link and not defined param($opt);
+      $defaults->{$opt} = param($opt);
+  }
 };
 
 hook 'before_template' => sub {
@@ -402,8 +463,8 @@ hook 'before_template' => sub {
 
     # current query string to all resubmit from within ajax template
     my $queryuri = URI->new();
-    $queryuri->query_param($_ => param($_))
-      for grep {$_ ne 'return_url'} keys %{params()};
+    add_query_params($queryuri, map {($_ => param($_))}
+      grep {$_ ne 'return_url'} keys %{params()});
     $tokens->{my_query} = $queryuri->query();
 
     # hide custom fields according to only/no settings
@@ -443,10 +504,8 @@ hook 'before_template' => sub {
             $tokens->{$sidebar_key} = uri_for("/$mode/$report");
         }
 
-        foreach my $col (keys %{ var('sidebar_defaults')->{$sidebar_key} }) {
-            $tokens->{$sidebar_key}->query_param($col,
-              var('sidebar_defaults')->{$sidebar_key}->{$col});
-        }
+        add_query_params($tokens->{$sidebar_key},
+          %{ var('sidebar_defaults')->{$sidebar_key} });
 
         # fix Plugin Template Variables to be only path+query
         $tokens->{$sidebar_key} = $tokens->{$sidebar_key}->path_query;
@@ -473,28 +532,22 @@ hook 'before_template' => sub {
 };
 
 # prevent Template::AutoFilter taking action on CSV output
+sub _set_auto_filter {
+    my $filter = shift;
+    my $template_engine = engine 'template';
+    return if ($template_engine->{config}->{AUTO_FILTER} || '') eq $filter;
+
+    $template_engine->{config}->{AUTO_FILTER} = $filter;
+    $template_engine->init();
+}
+# set for every page, so that a failed CSV template does not affect the next one
 hook 'before_template' => sub {
-    my $template_engine = engine 'template';
-    if (not request->is_ajax
+    my $is_csv = (not request->is_ajax
         and header('Content-Type')
-        and header('Content-Type') eq 'text/comma-separated-values' ) {
-
-        $template_engine->{config}->{AUTO_FILTER} = 'none';
-        $template_engine->init();
-    }
-    # debug $template_engine->{config}->{AUTO_FILTER};
+        and header('Content-Type') eq 'text/comma-separated-values');
+    _set_auto_filter($is_csv ? 'none' : 'html_entity');
 };
-hook 'after_template_render' => sub {
-    my $template_engine = engine 'template';
-    if (not request->is_ajax
-        and header('Content-Type')
-        and header('Content-Type') eq 'text/comma-separated-values' ) {
-
-        $template_engine->{config}->{AUTO_FILTER} = 'html_entity';
-        $template_engine->init();
-    }
-    # debug $template_engine->{config}->{AUTO_FILTER};
-};
+hook 'after_template_render' => sub { _set_auto_filter('html_entity') };
 
 # support for report api which is basic table result in json
 #
@@ -552,6 +605,10 @@ hook 'after' => sub {
         $r->content( to_json( $spec ) );
         header('Content-Type' => 'application/json');
     }
+
+    # the token is checked on every call, so no session cookie is needed
+    delete $r->{_cookies}->{ setting('session_name') || 'dancer.session' }
+      if vars->{'api_token_login'} or request_is_api;
 
     # instead of setting serialiser
     # and also to handle some plugins just returning undef if search fails
@@ -629,6 +686,13 @@ get $swagger_base.'/**' => sub {
     # bookmarks link to it.
     return redirect uri_for($swagger_base)->path . '/'
       if @path == 1 and $path[0] eq 'index.html';
+
+    # this route needs no login, so answer without an error page
+    if ((grep { m/\A\.{1,2}\z/ } @path)
+        or not -f path(setting('public'), 'swagger-ui', @path)) {
+        status 'not_found';
+        return '';
+    }
 
     send_file( join '/', 'swagger-ui', @path );
 };
@@ -716,13 +780,14 @@ sub _tenant_is_configured {
 
 any qr{^/t/(?<tenant>[^/]+)/?$} => sub {
     my $capture = captures;
-    pass unless _tenant_is_configured($capture->{'tenant'});
+    pass if vars->{'tenant'} or not _tenant_is_configured($capture->{'tenant'});
     var tenant => $capture->{'tenant'};
     forward '/';
 };
+# one tenant for each request
 any '/t/*/**' => sub {
     my ($tenant, $path) = splat;
-    pass unless _tenant_is_configured($tenant);
+    pass if vars->{'tenant'} or not _tenant_is_configured($tenant);
     var tenant => $tenant;
     forward (join '/', '', @$path, (request->path =~ m{/$} ? '' : ()));
 };

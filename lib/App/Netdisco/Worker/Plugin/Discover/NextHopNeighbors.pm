@@ -7,7 +7,7 @@ use aliased 'App::Netdisco::Worker::Status';
 
 use App::Netdisco::Util::Device qw/get_device is_discoverable/;
 use App::Netdisco::Util::Permission 'acl_matches';
-use App::Netdisco::JobQueue 'jq_insert';
+use App::Netdisco::Util::DiscoverQueue 'queue_neighbor';
 use NetAddr::IP;
 
 register_worker({ phase => 'main', driver => 'snmp' }, sub {
@@ -18,14 +18,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
                                          or acl_matches($device, 'force_arpnip')
                                          or acl_matches($device, 'ignore_layers'));
 
-  if (acl_matches($device, 'skip_neighbors')
-      or not setting('discover_neighbors')
-      or not setting('discover_routed_neighbors')) {
-
-      return Status->info(
-        sprintf ' [%s] neigh - routed neighbor discovery is disabled on this device',
-        $device->ip);
-  }
+  return _disabled_status($device) if _is_disabled($device);
 
   my $snmp = App::Netdisco::Transport::SNMP->reader_for($device)
     or return Status->defer("discover failed: could not SNMP connect to $device");
@@ -59,6 +52,9 @@ register_worker({ phase => 'store' }, sub {
   my $nh = vars->{'next_hops'};
   return unless ref [] eq ref $nh and scalar @$nh;
 
+  # not only the worker above can leave peers here
+  return _disabled_status($device) if _is_disabled($device);
+
   my $count = 0;
   foreach my $host (@$nh) {
       my $ip = NetAddr::IP->new($host);
@@ -74,10 +70,7 @@ register_worker({ phase => 'store' }, sub {
       next if $peer->in_storage or not is_discoverable($peer);
       next if vars->{'queued'}->{$peer->ip};
 
-      jq_insert({
-        device => $peer->ip,
-        action => 'discover',
-      });
+      queue_neighbor($device, $peer->ip) or next;
 
       $count++;
       vars->{'queued'}->{$peer->ip} += 1;
@@ -86,5 +79,19 @@ register_worker({ phase => 'store' }, sub {
 
   return Status->info(" [$device] neigh - $count peers added to queue.");
 });
+
+sub _is_disabled {
+  my $device = shift;
+  return (acl_matches($device, 'skip_neighbors')
+          or not setting('discover_neighbors')
+          or not setting('discover_routed_neighbors'));
+}
+
+sub _disabled_status {
+  my $device = shift;
+  return Status->info(
+    sprintf ' [%s] neigh - routed neighbor discovery is disabled on this device',
+    $device->ip);
+}
 
 true;

@@ -95,15 +95,15 @@ my @VENDORED = (
         # and never which version of itself, so there is nothing to read back.
         package    => 'datatables.net-bs5',
         file       => [qw/javascripts dataTables.bootstrap.js/],
-        sha256     => '1806022582576a6ee8a1922881d26c939e85e7c99962ae287ab729e9a4796a33',
-        pinned_for => '3.1.4',
+        sha256     => 'f21ebd37ba224864e9224c99bd8d29895dfc36f4be4af516d4c48404017f6503',
+        pinned_for => '3.1.8',
     },
     {   # The stylesheet half of the same package states no version either, and
         # pinning one half without the other lets the two disagree quietly.
         package    => 'datatables.net-bs5',
         file       => [qw/css dataTables.bootstrap.css/],
         sha256     => '5ff84d5553f3a60b4927ae5732c2e3799d10c348f10d5b5ebf49f0035352aa05',
-        pinned_for => '3.1.4',
+        pinned_for => '3.1.8',
     },
     {   # The 4.x builds state the version as a property assignment where the
         # 2.x builds minified it into an object literal, so this pattern is

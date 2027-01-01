@@ -91,7 +91,7 @@ function stripDirectives(text) {
     .replace(/\[%[^%]*?%\]/g, '0');
 }
 
-const URLS = { device: '/device', device_ports: '/device?tab=ports', search_device: '/search?tab=device', search_node: '/search?tab=node', search: '/search', report_moduleinventory: '/report/moduleinventory', report_nodevendor: '/report/nodevendor', report_portssid: '/report/portssid', report_netbios: '/report/netbios', uri_base: '' };
+const URLS = { device: '/device', device_ports: '/device?tab=ports', search_device: '/search?tab=device', search_node: '/search?tab=node', search: '/search', report_moduleinventory: '/report/moduleinventory', report_nodevendor: '/report/nodevendor', report_portssid: '/report/portssid', report_netbios: '/report/netbios', report_l3domains: '/report/l3domains', uri_base: '' };
 
 test('renderers__escape__escapes_and_passes_null_through', () => {
   const t = load();
@@ -252,6 +252,18 @@ test('renderers__reportLink__no_blankText__empty_value_renders_empty_text_with_t
 test('renderers__reportLink__blankText__still_wins_over_the_blank_token_for_an_empty_value', () => {
   const r = load().renderers.reportLink({ report: 'report_netbios', param: 'domain', blankText: '(Blank Domain)' }, URLS);
   assert.strictEqual(r('', 'display', {}), '<a href="/report/netbios?domain=blank">(Blank Domain)</a>');
+});
+
+test('renderers__reportLink__onlyIf_falsy__renders_escaped_text_without_a_link', () => {
+  const r = load().renderers.reportLink({ report: 'report_l3domains', param: 'domain', key: 'domain_id', show: 'domain', onlyIf: 'named_vrf' }, URLS);
+  const out = r('<b>', 'display', { domain_id: null, domain: '<b>', named_vrf: 0 });
+  assert.strictEqual(out, '&lt;b&gt;');
+  assert.ok(!out.includes('<a'));
+});
+
+test('renderers__reportLink__onlyIf_truthy__still_links_blank_for_an_empty_key', () => {
+  const r = load().renderers.reportLink({ report: 'report_l3domains', param: 'domain', key: 'domain_id', show: 'domain', onlyIf: 'named_vrf' }, URLS);
+  assert.strictEqual(r('RED', 'display', { domain_id: null, domain: 'RED', named_vrf: 1 }), '<a href="/report/l3domains?domain=blank">RED</a>');
 });
 
 test('renderers__ipInventoryAddress__links_a_node_a_device_or_nothing', () => {
@@ -637,6 +649,50 @@ test('build__merges_the_defaults_and_resolves_render_names', () => {
   assert.deepStrictEqual(config.order, [[0, 'asc']]);
 });
 
+// Builds one table from a spec, with an optional data-nd-data block, and
+// returns the columns DataTables was given.
+function builtColumns(spec, rows) {
+  const built = [];
+  const dataset = { ndTable: JSON.stringify(spec), ndUrls: '{}' };
+  if (rows) dataset.ndData = '#nd-results';
+  load({ built }).build({ dataset, ownerDocument: { getElementById: () => ({ textContent: JSON.stringify(rows) }) } });
+  return built[0].config.columns;
+}
+
+// DataTables writes a cell as HTML, and fills a hidden column's cell too, so
+// a column of JSON rows that forgets its renderer must still come out as text.
+test('build__json_rows_and_a_column_with_no_render__escapes_the_cell', () => {
+  const columns = [{ data: 'location', visible: false }, {}];
+  const byAjax = builtColumns({ serverSide: true, ajax: '/data', columns });
+  const byBlock = builtColumns({ columns }, [{ location: '<b>' }]);
+  const inline = builtColumns({ columns, data: [['<b>']] });
+  [byAjax, byBlock, inline].flat().forEach((col) => {
+    assert.strictEqual(col.render('<b>', 'display', {}), '&lt;b&gt;');
+    assert.strictEqual(col.render('<b>', 'filter', {}), '&lt;b&gt;');
+  });
+});
+
+test('build__json_rows_and_a_named_render__keeps_the_named_one', () => {
+  const [raw, yesNo] = builtColumns({ ajax: '/data', columns: [{ data: 'a', render: 'raw' }, { data: 'b', render: 'yesNo' }] });
+  assert.strictEqual(raw.render('<b>', 'display', {}), '<b>');
+  assert.strictEqual(yesNo.render(1, 'display', {}), 'Yes');
+});
+
+// DataTables hands a "data": null column the whole row and falls back to
+// defaultContent only when the renderer gives that same object back.
+test('build__json_rows_and_a_null_data_column__returns_the_row_untouched', () => {
+  const [col] = builtColumns({ ajax: '/data', columns: [{ data: null, defaultContent: '-' }] });
+  const row = { ip: '10.0.0.1' };
+  assert.strictEqual(col.render(row, 'display', row), row);
+});
+
+// Such a cell is HTML the server already escaped, and DataTables rewrites it
+// when the column has a renderer, so a default here would escape it twice.
+test('build__rows_read_from_the_page__leaves_a_column_with_no_render_alone', () => {
+  const [col] = builtColumns({ columns: [{ orderable: false }] });
+  assert.strictEqual('render' in col, false);
+});
+
 // htmx swaps one tab pane at a time and never empties the pane it leaves,
 // so document.getElementById can answer with a stale sibling pane's block.
 // document is rigged here to always return the wrong one, standing in for
@@ -752,6 +808,26 @@ test('fragments__every_render_and_callback_name__is_in_the_registry', () => {
   walk(VIEWS);
   const missing = [...names].filter((n) => !(n in t.renderers) && !(n in t.callbacks));
   assert.deepStrictEqual(missing, []);
+});
+
+// build() escapes a column that names no renderer, but a shipped fragment says
+// which one it wants, so that a reader and xt/84 can both see the choice.
+test('fragments__every_listed_column__names_a_renderer', () => {
+  const VIEWS = path.join(ROOT, 'share', 'views', 'ajax');
+  const unnamed = [];
+  let seen = 0;
+
+  fs.readdirSync(VIEWS, { recursive: true }).filter((file) => file.endsWith('.tt')).forEach((file) => {
+    const text = fs.readFileSync(path.join(VIEWS, file), 'utf8');
+    attributeValues(text, 'data-nd-table').forEach((value) => {
+      (JSON.parse(stripDirectives(value)).columns || []).forEach((col) => {
+        seen += 1;
+        if (!col.render) unnamed.push(file + ' ' + col.data);
+      });
+    });
+  });
+  assert.ok(seen > 0, 'the scan found at least one column');
+  assert.deepStrictEqual(unnamed, []);
 });
 
 // A renderer that needs a URL throws at resolve time naming the missing

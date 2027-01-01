@@ -55,6 +55,8 @@ no warnings 'redefine';
 *App::Netdisco::Web::Plugin::AdminTask::Topology::get_device = sub { return FakeDevice->new($_[0]) };
 
 set trust_x_remote_user => 1;
+# X-REMOTE_USER counts only from a trusted proxy, and Dancer::Test has no peer
+$ENV{REMOTE_ADDR} = '127.0.0.1';
 
 sub delete_link {
   @updated = ();
@@ -83,5 +85,22 @@ is $res->status, 200, 'topology_del__a_manual_link_matched__answers';
 is_deeply [ map { [ $_->[0], $_->[1], $_->[2]->{is_uplink} ] } @updated ],
           [ [ '192.0.2.1', 'Gi1/1', \'false' ], [ '192.0.2.2', 'Gi1/2', \'false' ] ],
   'topology_del__a_manual_link_matched__resets_both_of_its_ports';
+
+# without the admin role, is_uplink is left for discover to decide
+{
+  no warnings 'redefine';
+  local *Dancer::Plugin::Auth::Extensible::user_roles = sub { return wantarray ? ('port_control') : ['port_control'] };
+  local *App::Netdisco::Web::Plugin::AdminTask::Topology::_scope_ok = sub { 1 };
+  setting('portctl_topology' => 1);
+  foreach my $case ([0, 0], [1, 1]) {
+    my ($may_control_uplinks, $resets) = @$case;
+    setting('portctl_uplinks' => $may_control_uplinks);
+    is delete_link()->status, 200, "topology_del__portctl_uplinks_${may_control_uplinks}__answers";
+    is scalar(grep { exists $_->[2]->{is_uplink} } @updated), 2 * $resets,
+      "topology_del__portctl_uplinks_${may_control_uplinks}__" . ($resets ? 'clears' : 'keeps') . '_is_uplink';
+    is scalar(grep { ${ $_->[2]->{manual_topo} } eq 'false' } @updated), 2,
+      "topology_del__portctl_uplinks_${may_control_uplinks}__clears_manual_topo";
+  }
+}
 
 done_testing;

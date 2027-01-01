@@ -258,4 +258,62 @@ subtest 'deviceSearchHandler__the_select_list__comes_from_the_resolver' => sub {
       'the handler selects the columns the resolver returned' );
 };
 
+subtest 'splitOnCommas__any_mix_of_spaces_and_commas__matches_the_old_split' => sub {
+    my @pieces = ( ',', ' ', '  ', "\t", "\n", 'ip', 'dns', "\x{A0}" );
+    srand 75;
+    my $differ = 0;
+    foreach ( 1 .. 3000 ) {
+        my $text = join '', map { $pieces[ rand @pieces ] } 1 .. rand 9;
+        my @got = App::Netdisco::Web::Plugin::Search::Device::_split_on_commas($text);
+        my @old = split /\s*,\s*/, $text;
+        ++$differ if join( '|', @got ) ne join( '|', @old ) or @got != @old;
+    }
+    is $differ, 0, 'the same pieces every time';
+};
+
+# One pass over this takes a few milliseconds, and a split that tries each
+# character of the run as the start of a separator takes many times the limit.
+subtest 'requestedFields__long_run_of_whitespace__is_split_in_one_pass' => sub {
+    my $fields = 'ip' . ( ' ' x 200_000 ) . 'x,dns';
+
+    my $started = (times)[0];
+    my $select  = resolve($fields);
+    my $spent   = (times)[0] - $started;
+
+    is $select, undef, 'refused, as it names no column';
+    cmp_ok $spent, '<', 2, 'CPU seconds spent';
+};
+
+# The tag column gives a stored tag only when device_auth has that tag now.
+# It is settled after the rows are read: the search by q passes its own bind
+# values, which a placeholder in the column list would displace.
+subtest 'keepCurrentAuthTags__stored_tag__is_kept_only_when_device_auth_has_it' => sub {
+    my $keep   = \&App::Netdisco::Web::Plugin::Search::Device::_keep_current_auth_tags;
+    my $before = Dancer::setting('device_auth');
+
+    Dancer::setting( device_auth => [ { tag => 'edge', user => 'u' }, { tag => 'core', community => 'c' },
+                                      { tag => '' }, 'junk' ] );
+    my @rows = ( { ip => '192.0.2.1', device_auth_tag => 'core' }, { ip => '192.0.2.2', device_auth_tag => 'gone' },
+                 { ip => '192.0.2.3', device_auth_tag => undef },  { ip => '192.0.2.4', device_auth_tag => '' } );
+    $keep->(@rows);
+    is_deeply [ map { $_->{device_auth_tag} } @rows ], [ 'core', undef, undef, undef ],
+      'a current tag stays, any other is emptied';
+
+    Dancer::setting( device_auth => [] );
+    @rows = ( { ip => '192.0.2.1', device_auth_tag => 'core' } );
+    $keep->(@rows);
+    is $rows[0]->{device_auth_tag}, undef, 'no tags: no stored tag is given';
+
+    Dancer::setting( device_auth => $before );
+};
+
+subtest 'searchDevice__tag_column__has_no_placeholder' => sub {
+    my $source = do { local ( @ARGV, $/ ) = ('lib/App/Netdisco/Web/Plugin/Search/Device.pm'); <> };
+    my ($column) = ( $source =~ m/device_auth_tag\s*=>\s*(.*?)\}\]/s );
+    ok defined $column, 'the tag column is found';
+    unlike $column, qr/\?/, 'and binds no value of its own';
+    like $source, qr/_keep_current_auth_tags\(\@results\) if \$select->\{want_tag\};/,
+      'the rows read are passed through the tag check';
+};
+
 done_testing;

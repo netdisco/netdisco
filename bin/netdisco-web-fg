@@ -44,6 +44,8 @@ my @compressible = qw(
   image/svg+xml
 );
 
+use App::Netdisco::Web::RequestLimit 'request_limit';
+
 set plack_middlewares => [
   # Ahead of ReverseProxy, which overwrites REMOTE_ADDR from the forwarded
   # header; trusted_client_address() decides on the peer kept here.
@@ -56,6 +58,8 @@ set plack_middlewares => [
         return $app->($env);
       };
   } ],
+  # Dancer reads the whole body into memory, so before it
+  [ \&request_limit ],
   ['Plack::Middleware::ReverseProxy'],
   # Above Static, which short-circuits: below it, static assets never compress.
   ( setting('compress_responses')
