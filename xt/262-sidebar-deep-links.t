@@ -1,0 +1,197 @@
+#!/usr/bin/env perl
+
+use strict;
+use warnings;
+
+use Test::More 0.88;
+
+# A link into the Ports tab that named none of its options, such as
+# /device?tab=ports&q=switch from a bookmark, a ticket or an external_links
+# entry, opened it with every column off and "free if down for" on 1 day,
+# and the tab then kept that in its cookie for a year. The before_template
+# hook in App::Netdisco::Web folds the address into the sidebar's defaults,
+# and it read every option the address left out as unticked, which is right
+# for a form (an unticked checkbox is not sent) and wrong for a link. The
+# selects had no value either, so the browser showed their first choices.
+#
+# A form always sends every one of its selects, radios and text fields, so an
+# address missing any of those is now read as a link: it sets what it names, and the
+# rest keep their defaults, the user's saved ones included. The Search
+# redirect for a MAC address is such a link (c_mac, c_nodes and c_neighbors),
+# and it no longer switches every other column off. A sidebar of checkboxes
+# alone cannot tell a link from a form with every box unticked, so it reads
+# the address as a form, as before.
+#
+# The Ports sidebar also listed every port state as chosen whatever the
+# address said, so port_state=free could not be linked to: the form sent all
+# four states when it loaded the tab.
+#
+# As in xt/61, the probes run the hooks a render would and report what they
+# left, so no database is needed. A probe path ends in the two segments the
+# real page's sidebar key is derived from.
+
+BEGIN {
+    $ENV{DANCER_ENVIRONMENT} = 'testing';
+}
+
+use App::Netdisco;
+use App::Netdisco::Web;
+use Dancer qw/:syntax :tests/;
+use Dancer::Test;
+use Dancer::Plugin::Ajax;
+use Dancer::Factory::Hook;
+use Dancer::Cookie;
+use JSON::PP ();
+use lib 'xt/lib';
+use Test::Netdisco::Snapshot 'render_template';
+
+setting('no_auth' => 1);
+
+foreach my $path (qw{/ajax/xtprobe/device/ports /ajax/xtprobe/search/port}) {
+    ajax $path => sub {
+        my $tokens = {};
+        Dancer::Factory::Hook->execute_hooks('before_template_render', $tokens);
+        my $key = var('sidebar_key');
+        return JSON::PP->new->canonical->encode({
+          sidebar => var('sidebar_defaults')->{$key},
+          port_state => [ sort keys %{ $tokens->{port_state_lkp} || {} } ],
+        });
+    };
+}
+
+# Dancer::Test keeps the cookies one request sets for the next, and the Ports
+# tab saves its view in one, so every probe starts from an empty jar
+my $last;
+sub probe {
+    my ($path, $query, $cookie) = @_;
+    %{ Dancer::Cookies->cookies } = ();
+    Dancer::Cookies->cookies->{'nd_ports-form'}
+      = Dancer::Cookie->new(name => 'nd_ports-form', value => $cookie) if $cookie;
+    local $ENV{HTTP_X_REQUESTED_WITH} = 'XMLHttpRequest';
+    $last = dancer_response(GET => "/ajax/xtprobe/$path" . $query);
+    return JSON::PP->new->decode($last->content);
+}
+
+sub saved_view {
+    my $c = Dancer::Cookies->cookies->{'nd_ports-form'};
+    return $c ? $c->value : undef;
+}
+
+sub ports { return probe('device/ports', @_) }
+
+subtest 'ports__link_naming_no_options__keeps_the_defaults' => sub {
+    my $s = ports('?q=192.0.2.1&tab=ports')->{sidebar};
+
+    is $s->{c_port}, 'checked', 'the Port column stays on';
+    is $s->{c_name}, 'checked', 'and the Name column';
+    is $s->{c_mac}, undef, 'a column off by default stays off';
+    is $s->{age_num}, 3, 'free if down for keeps its number';
+    is $s->{age_unit}, 'months', 'and its unit';
+};
+
+subtest 'ports__link_naming_some_columns__adds_them_and_keeps_the_rest' => sub {
+    # the shape of the Search redirect for a MAC address found on one port
+    my $s = ports('?q=192.0.2.1&f=Gi1/0/1&c_mac=on&c_nodes=on&c_neighbors=on')->{sidebar};
+
+    is $s->{c_mac}, 'on', 'the column the link names is on';
+    is $s->{c_nodes}, 'on', 'and the next';
+    is $s->{c_port}, 'checked', 'the Port column it does not name stays on';
+    is $s->{age_num}, 3, 'free if down for keeps its number';
+    is $s->{age_unit}, 'months', 'and its unit';
+};
+
+subtest 'ports__link_naming_free_if_down_for__keeps_the_columns' => sub {
+    # a link to a switch's free ports over six months names the selects it
+    # wants, but not every option a form sends, so it is still a link
+    my $s = ports('?q=192.0.2.1&port_state=free&age_num=6&age_unit=months')->{sidebar};
+
+    is $s->{c_port}, 'checked', 'the Port column stays on';
+    is $s->{age_num}, 6, 'the number the link names is used';
+    is $s->{age_unit}, 'months', 'and its unit';
+};
+
+subtest 'ports__link_naming_no_options__keeps_the_saved_choices' => sub {
+    my $saved = 'c_mac=on&age_num=2&age_unit=weeks&mac_format=Cisco';
+    my $s = ports('?q=192.0.2.1', $saved)->{sidebar};
+
+    is $s->{c_mac}, 'on', 'a column the user turned on stays on';
+    is $s->{c_port}, undef, 'and one the user turned off stays off';
+    is $s->{age_num}, 2, 'the saved free-if-down-for number is kept';
+    is $s->{age_unit}, 'weeks', 'and its unit';
+};
+
+subtest 'ports__form_address__reads_missing_checkboxes_as_unticked' => sub {
+    # what the sidebar form sends, and what a bookmark of its view holds
+    my $s = ports('?q=192.0.2.1&c_mac=on&mac_format=IEEE&age_num=6&age_unit=weeks')->{sidebar};
+
+    is $s->{c_mac}, 'on', 'the ticked column is on';
+    is $s->{c_port}, undef, 'an unticked column is off';
+    is $s->{age_num}, 6, 'the chosen number is used';
+    is $s->{age_unit}, 'weeks', 'and the chosen unit';
+};
+
+subtest 'ports__link__leaves_the_saved_view_alone' => sub {
+    my $saved = 'c_mac=on&age_num=2&age_unit=weeks&mac_format=Cisco';
+    ports('?q=192.0.2.1&c_nodes=on', $saved);
+
+    is saved_view(), $saved,
+      'the cookie still holds what the user chose, not the link';
+};
+
+subtest 'ports__form_address__saves_the_view' => sub {
+    ports('?q=192.0.2.1&c_mac=on&mac_format=IEEE&age_num=6&age_unit=weeks');
+
+    like saved_view(), qr/(?:^|&)age_num=6(?:&|$)/, 'the chosen number is saved';
+    like saved_view(), qr/(?:^|&)c_mac=on(?:&|$)/, 'and the ticked column';
+};
+
+subtest 'ports__form_address_with_every_box_unticked__turns_them_all_off' => sub {
+    my $s = ports('?q=192.0.2.1&mac_format=IEEE&age_num=3&age_unit=months')->{sidebar};
+
+    is_deeply [ grep { m/^[cnp]_/ and defined $s->{$_} } sort keys %$s ], [],
+      'no column or property is left on';
+};
+
+subtest 'ports__link_with_firstsearch__still_ignores_the_address' => sub {
+    my $s = ports('?q=192.0.2.1&firstsearch=on&c_mac=on')->{sidebar};
+
+    is $s->{c_mac}, undef, 'firstsearch keeps every default, as the navbar expects';
+    is $s->{c_port}, 'checked', 'including the columns on by default';
+};
+
+subtest 'ports__port_state_in_the_address__is_what_the_sidebar_chooses' => sub {
+    is_deeply ports('?q=192.0.2.1&port_state=free')->{port_state}, ['free'],
+      'one state named is the one chosen';
+    is_deeply ports('?q=192.0.2.1&port_state=up&port_state=free')->{port_state},
+      ['free', 'up'], 'several states named are those chosen';
+    is_deeply ports('?q=192.0.2.1')->{port_state}, [],
+      'none named leaves the template to choose every state';
+};
+
+# what the template does with the token, rendered as xt/40 renders it
+sub chosen_states {
+    my ($html, $error) = render_template('sidebar/device/ports.tt', shift);
+    die $error if $error;
+    my ($select) = $html =~ m{<select id="nd_port-state-select"(.*?)</select>}s;
+    return [ $select =~ m{<option selected="selected" value="(\w+)"}g ];
+}
+
+subtest 'ports_sidebar__port_states_named__are_the_ones_chosen' => sub {
+    is_deeply chosen_states({ port_state_lkp => { free => 1 } }), ['free'],
+      'only the named state is chosen';
+    is_deeply chosen_states({ port_state_lkp => {} }), [qw/up free down shut/],
+      'none named chooses every state, as before';
+    is_deeply chosen_states({}), [qw/up free down shut/],
+      'and so does a render without the token';
+};
+
+subtest 'checkbox_only_sidebar__address_with_no_options__reads_as_a_form' => sub {
+    # recorded rather than wanted, as in xt/61: with no select, radio or text
+    # field to tell by, a link and a form with every box unticked look alike
+    my $s = probe('search/port', '?q=Gi1/0/1')->{sidebar};
+
+    is $s->{partial}, undef, 'a box on by default reads as unticked';
+    is $s->{ethernet}, undef, 'and the other';
+};
+
+done_testing;

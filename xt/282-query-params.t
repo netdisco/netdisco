@@ -165,8 +165,8 @@ subtest 'my_query__many_parameters__takes_no_more_calls_than_few' => sub {
 };
 
 my $ports_options = 'c_port=%C3%A9&c_name=Z%C3%BCrich&c_mac=%C3%A9'
-  .'&age_num=&mac_format=one&mac_format=two';
-my @ports_pairs = ('age_num=', 'c_mac=%C3%A9', 'c_name=Z%C3%BCrich',
+  .'&age_num=&age_unit=days&mac_format=one&mac_format=two';
+my @ports_pairs = ('age_num=', 'age_unit=days', 'c_mac=%C3%A9', 'c_name=Z%C3%BCrich',
   'c_port=%C3%A9', 'mac_format=one', 'mac_format=two');
 
 subtest 'ports_link__options_in_request__repeats_them_encoded_once' => sub {
@@ -200,12 +200,12 @@ subtest 'ports_cookie__sent_back__gives_the_link_the_same_options' => sub {
 
 subtest 'ports_link_and_cookie__many_options__take_no_more_calls_than_few' => sub {
     my $options = setting('sidebar_defaults')->{device_ports};
-    my $calls_for_few = render_login_page('/device?tab=ports&c_port=on');
+    my $calls_for_few = render_login_page('/device?tab=ports&age_num=3&age_unit=months&mac_format=IEEE&c_port=on');
 
     my @added = map {"c_xt$_"} 1 .. 100;
     $options->{$_} = { default => undef } for @added;
     my $calls_for_many = render_login_page(
-      '/device?tab=ports&c_port=on&'. join '&', map {"$_=on"} @added);
+      '/device?tab=ports&age_num=3&age_unit=months&mac_format=IEEE&c_port=on&'. join '&', map {"$_=on"} @added);
     delete @{$options}{@added};
 
     is scalar(grep { m/^c_xt/ } @{ pairs_with_value(ports_link_query()) }), 100,

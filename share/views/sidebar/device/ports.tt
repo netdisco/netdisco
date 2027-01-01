@@ -131,10 +131,10 @@
                     <em class="text-muted">Show Ports with Status:</em><br/>
                     <div class="clearfix">
                       <select id="nd_port-state-select" class="form-select" size="4" multiple name="port_state">
-                        <option selected="selected" value="up">Link Up</option>
-                        <option selected="selected" value="free">Port Free</option>
-                        <option selected="selected" value="down">Link Down</option>
-                        <option selected="selected" value="shut">Admin Disabled</option>
+                        <option[% ' selected="selected"' UNLESS port_state_lkp.size AND NOT port_state_lkp.exists('up') %] value="up">Link Up</option>
+                        <option[% ' selected="selected"' UNLESS port_state_lkp.size AND NOT port_state_lkp.exists('free') %] value="free">Port Free</option>
+                        <option[% ' selected="selected"' UNLESS port_state_lkp.size AND NOT port_state_lkp.exists('down') %] value="down">Link Down</option>
+                        <option[% ' selected="selected"' UNLESS port_state_lkp.size AND NOT port_state_lkp.exists('shut') %] value="shut">Admin Disabled</option>
                       </select>
                     </div>
                   </li>
