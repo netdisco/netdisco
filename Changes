@@ -12,6 +12,7 @@
   * #1898 keep an XOS LAG master's own LLDP neighbour during discover
   * #1902 keep Ports tab settings when it's opened from a link
   * #1917 say when a failed native VLAN change has still moved the pvid
+  * #1923 open the right port from a link when "Not" is saved
 
 2.123001 - 2026-12-27
 
