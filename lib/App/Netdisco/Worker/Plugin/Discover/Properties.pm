@@ -157,6 +157,15 @@ register_worker({ phase => 'early', driver => 'snmp',
       }
   }
 
+  # without its layers, arpnip and macsuck refuse the device
+  if ($device->in_storage and not length($device->layers // '')
+      and length($orig_device->{layers} // '')
+      and _looks_like_the_same_device($device, $orig_device)) {
+      debug sprintf ' [%s] device - did not return its layers, keeping %s',
+        $device->ip, $orig_device->{layers};
+      $device->set_column( layers => $orig_device->{layers} );
+  }
+
   # protection for failed SNMP gather
   my $serial_kept = 0;
   if (setting('enable_field_protection') and not $device->is_pseudo) {
@@ -281,6 +290,11 @@ sub _has_no_serial_now {
   my ($snmp, $serial_error, $device, $orig_device) = @_;
   return false if scalar incomplete_walks($snmp, 0);
   return false if $serial_error and $serial_error !~ m/NOSUCH(?:OBJECT|INSTANCE)|noSuchName/;
+  return _looks_like_the_same_device($device, $orig_device);
+}
+
+sub _looks_like_the_same_device {
+  my ($device, $orig_device) = @_;
   return false if $device->mac and $orig_device->{mac}
     and lc $device->mac ne lc $orig_device->{mac}; # not all devices return one
   return not scalar grep { ($device->$_ // '') ne ($orig_device->{$_} // '') }
