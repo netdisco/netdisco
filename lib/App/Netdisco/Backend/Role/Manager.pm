@@ -99,7 +99,7 @@ sub worker_body {
                   my ($action, $device) = ($job->action, $job->device);
                   foreach my $p ( @{$t->table} ) {
                       if ($p->cmndline
-                            and $p->cmndline =~ m/nd2: #\d+ poll: #\d+: \Q${action}\E ${device}/) {
+                            and $p->cmndline =~ m/nd2: #\d+ poll: #\d+: \Q${action} ${device}\E(?:\s|$)/) {
                           debug "mgr ($wid): duplicate running job detected: $display_name";
                           next JOB;
                       }

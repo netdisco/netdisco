@@ -1,6 +1,8 @@
 #!/usr/bin/env perl
 
-# The job action is matched as text; the device is matched as a pattern.
+# The job action and the device are matched as text, and the device as a whole.
+# Without the end of the device, a job for 10.1.1.2 was taken for a duplicate
+# while the same action ran on 10.1.1.25 or 10.1.1.253, and waited for it.
 
 use strict;
 use warnings;
@@ -56,9 +58,9 @@ require App::Netdisco::Backend::Role::Manager;
 }
 
 sub job {
-  my ($action, $device) = @_;
+  my ($action, $device, $port) = @_;
   return App::Netdisco::Backend::Job->new({
-    job => 1, action => $action, device => $device });
+    job => 1, action => $action, device => $device, port => $port });
 }
 
 # runs one pass of the manager loop, returning how it stopped and
@@ -97,10 +99,25 @@ subtest 'workerBody__the_same_job_already_running__skips_it' => sub {
   is $dispatched, 0, 'the duplicate is not booked out';
 };
 
-subtest 'workerBody__a_device_matching_a_running_one_as_a_pattern__still_skips_it' => sub {
+subtest 'workerBody__the_same_job_running_on_a_port__skips_it' => sub {
+  my ($stopped, $dispatched) = manage(['discover', '10.1.1.1'], ['discover', '10.1.1.1', 'Gi1/0/1']);
+  is $stopped, "idle\n", 'the manager loop completes';
+  is $dispatched, 0, 'the duplicate is not booked out';
+};
+
+subtest 'workerBody__a_device_that_begins_a_running_one__still_dispatches_it' => sub {
+  foreach my $pair (['10.1.1.2', '10.1.1.253'], ['10.1.1.2', '10.1.1.25'],
+                    ['2001:db8::1', '2001:db8::12']) {
+    my ($stopped, $dispatched) = manage(['macsuck', $pair->[0]], ['macsuck', $pair->[1]]);
+    is $stopped, "idle\n", 'the manager loop completes';
+    is $dispatched, 1, "$pair->[0] is not mistaken for $pair->[1]";
+  }
+};
+
+subtest 'workerBody__a_device_matching_a_running_one_as_a_pattern__still_dispatches_it' => sub {
   my ($stopped, $dispatched) = manage(['discover', '10.1.1.1'], ['discover', '10.111.1.5']);
   is $stopped, "idle\n", 'the manager loop completes';
-  is $dispatched, 0, 'the device match is unchanged';
+  is $dispatched, 1, '10.1.1.1 is not mistaken for 10.111.1.5';
 };
 
 done_testing;
