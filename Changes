@@ -9,6 +9,7 @@
   * #1901 show the Wireless Client icon for wireless nodes on the Ports tab
   * #1914 start workers for plain AUTO and count running jobs in queue status
   * #1916 show VLANs in Port search by VLAN, and fix its CSV columns
+  * #1898 keep an XOS LAG master's own LLDP neighbour during discover
 
 2.123001 - 2026-12-27
 
