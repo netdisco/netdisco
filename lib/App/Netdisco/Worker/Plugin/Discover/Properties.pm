@@ -105,9 +105,12 @@ register_worker({ phase => 'early', driver => 'snmp',
       $device->set_column( $property =>
         _device_text_value($snmp, $property, $device) );
   }
+  my $serial_error = undef;
   foreach my $property (keys %trimmed_text_properties) {
+      $snmp->error if $property eq 'serial'; # clears it
       $device->set_column( $trimmed_text_properties{$property} =>
         _device_text_value($snmp, $property, $device, 'trim') );
+      $serial_error = $snmp->error if $property eq 'serial';
   }
   $device->set_column( vendor => _device_text_value($snmp, 'vendor', $device) )
     unless $vendor_from_enterprise;
@@ -155,6 +158,7 @@ register_worker({ phase => 'early', driver => 'snmp',
   }
 
   # protection for failed SNMP gather
+  my $serial_kept = 0;
   if (setting('enable_field_protection') and not $device->is_pseudo) {
       my $category = ($device->in_storage ? 'device' : 'new_device');
       my $protect = setting('field_protection')->{$category} || {};
@@ -163,7 +167,7 @@ register_worker({ phase => 'early', driver => 'snmp',
       my $ip = $device->ip;
       foreach my $field (keys %$protect) {
           next if $device->in_storage and !exists $dirty{$field}; # field didn't change
-          next unless acl_matches_only($ip, $protect->{$field});
+          next unless acl_matches_only($device, $protect->{$field});
 
           if ($field eq 'snmp_class') { # reject SNMP::Info (it would not be empty)
               return $job->cancel("discover cancelled: $ip returned unwanted class SNMP::Info")
@@ -176,6 +180,14 @@ register_worker({ phase => 'early', driver => 'snmp',
               }
               elsif ($device->in_storage
                      and ($orig_device->{$field} or length $orig_device->{$field})) { # existing
+                  if ($field eq 'serial' and not length($dirty{$field} // '')
+                      and _has_no_serial_now($snmp, $serial_error, $device, $orig_device)) {
+                      debug sprintf ' [%s] device - returned no serial number, keeping %s',
+                        $ip, $orig_device->{$field};
+                      $device->set_column( serial => $orig_device->{$field} );
+                      $serial_kept = 1;
+                      next;
+                  }
                   return $job->cancel("rediscover cancelled: $ip failed to return valid $field")
                     if !defined $dirty{$field} or ($orig_device->{$field} and not $dirty{$field});
               }
@@ -244,8 +256,9 @@ register_worker({ phase => 'early', driver => 'snmp',
     }
   }
 
-  # may connect to the other devices, so not while in the transaction
-  my @duplicates = _duplicates_of($device);
+  # may connect to the other devices, so not while in the transaction. a kept
+  # serial can be in use by another device now, so it does not identify this one
+  my @duplicates = ($serial_kept ? () : _duplicates_of($device));
 
   schema('netdisco')->txn_do(sub {
     if (scalar @duplicates) {
@@ -260,6 +273,19 @@ register_worker({ phase => 'early', driver => 'snmp',
     return Status->done(sprintf 'Successful discover for %s device %s', $new, $device->ip);
   });
 });
+
+# True when the device answered and has no serial number, as an Aruba Instant AP
+# that is no longer the conductor. False when a read failed, or when it does not
+# look like the same device, as with a class chosen from missing answers.
+sub _has_no_serial_now {
+  my ($snmp, $serial_error, $device, $orig_device) = @_;
+  return false if scalar incomplete_walks($snmp, 0);
+  return false if $serial_error and $serial_error !~ m/NOSUCH(?:OBJECT|INSTANCE)|noSuchName/;
+  return false if $device->mac and $orig_device->{mac}
+    and lc $device->mac ne lc $orig_device->{mac}; # not all devices return one
+  return not scalar grep { ($device->$_ // '') ne ($orig_device->{$_} // '') }
+    qw/vendor model snmp_class/;
+}
 
 # Records of the device under an address that it had before. A serial number alone
 # does not identify them.
@@ -905,7 +931,7 @@ register_worker({ phase => 'early', driver => 'snmp',
 
       foreach my $field (keys %$protect) {
           next unless exists $good_test{$field};
-          next unless acl_matches_only($device->ip, $protect->{$field});
+          next unless acl_matches_only($device, $protect->{$field});
 
           my $good = $good_test{$field};
           my $old_good = scalar grep { $good->($_->$field, $_->port) }
