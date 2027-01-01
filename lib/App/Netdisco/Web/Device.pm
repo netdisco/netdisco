@@ -86,6 +86,25 @@ sub device_details_redirect_path {
   return uri_for('/device', { %{ params('query') }, tab => 'details' })->path_query;
 }
 
+# A link that matched no IP address or DNS name as written may hold the
+# device's own name (device.name, the SNMP sysName), or a DNS name in another
+# case. It is redirected to the IP address, as the tabs look q up by rules of
+# their own, which take % and _ as wildcards. A shared name goes to Search.
+sub device_name_redirect_path {
+  my ($devices, $q) = @_;
+  return undef unless defined $q and length $q and not ref $q;
+
+  my @named = $devices->search(
+    \[ 'lower(me.name) = lower(?) OR lower(me.dns) = lower(?)', $q, $q ],
+    { select => [\'host(me.ip)'], as => ['ip'], rows => 2 },
+  )->all;
+  return undef unless scalar @named;
+
+  return uri_for('/search', { tab => 'device', q => $q })->path_query
+    if scalar @named > 1;
+  return uri_for('/device', { %{ params('query') }, q => $named[0]->ip })->path_query;
+}
+
 get '/device' => require_login sub {
     my $q = param('q');
     my $devices = schema(vars->{'tenant'})->resultset('Device');
@@ -99,6 +118,8 @@ get '/device' => require_login sub {
     });
 
     if ($dev->count == 0) {
+        my $by_name = device_name_redirect_path($devices, $q);
+        return redirect $by_name if $by_name;
         return redirect uri_for('/', {nosuchdevice => 1, device => $q})->path_query;
     }
 
