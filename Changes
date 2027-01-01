@@ -24,6 +24,10 @@
     switches are now stored with their VLAN instead of VLAN 0
   * #1921 open the device page from a link that uses the device's name
   * #1920 match a running job's device whole in the duplicate check
+  * #1874 discover: keep the serial number of a device that answers but no
+    longer returns one, instead of cancelling every rediscover
+  * field_protection: match rules on device properties such as os and model.
+    Such a rule turned the protection off for every device
 
 2.123001 - 2026-12-27
 
