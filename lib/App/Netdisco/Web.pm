@@ -428,6 +428,11 @@ hook 'before_template' => sub {
   # which the Ports tab then saved in its cookie. A link sets what it names.
   my $from_link = request_is_sidebar_link($key);
 
+  # A link to a port (f) wants that port, so a saved "Not" or "Partial Match"
+  # is left out. "Not" would show every port but the one the link is for.
+  @$defaults{qw/invert partial/} = ()
+    if $from_link and $key eq 'device_ports' and length(param('f') // '');
+
   foreach my $opt (keys %$defaults) {
       next if $from_link and not defined param($opt);
       $defaults->{$opt} = param($opt);
