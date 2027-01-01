@@ -13,6 +13,7 @@
   * #1902 keep Ports tab settings when it's opened from a link
   * #1917 say when a failed native VLAN change has still moved the pvid
   * #1923 open the right port from a link when "Not" is saved
+  * #1924 archive a node's old VLAN when it's seen on the same port in another VLAN
 
 2.123001 - 2026-12-27
 
