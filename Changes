@@ -1,5 +1,10 @@
 2.123002 - tbd
 
+  [ENHANCEMENTS]
+
+  * #1827 add per-port Port Utilization report, rename the old one to Device
+    Utilization
+
   [BUG FIXES]
 
   * #1911 remove the temporary copies of share/ that two tests left behind
