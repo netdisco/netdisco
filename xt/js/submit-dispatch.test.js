@@ -121,3 +121,35 @@ test('netdiscoJs__loading_the_opening_tab__goes_through_the_id_lookup', () => {
   assert.ok(!/htmx\.trigger|querySelector/.test(block),
     'the opening tab is used as a selector again');
 });
+
+// Runs the block that loads the opening tab on a stand-in page, and hands back
+// the headers of the request it makes and of one made after it. The stand-in
+// fires htmx:config:request before the submit returns, as the vendored
+// htmx.min.js does for these forms.
+function openPage(tab) {
+  const from = netdiscoSource.indexOf('var active = document.body.dataset.ndActiveTab');
+  const block = netdiscoSource.slice(from, netdiscoSource.indexOf('// tenant change', from));
+  const body = Object.assign(new EventTarget(), { dataset: { ndActiveTab: tab } });
+  const request = () => {
+    const headers = {};
+    body.dispatchEvent(Object.assign(new Event('htmx:config:request'),
+      { detail: { ctx: { request: { headers } } } }));
+    return headers;
+  };
+  let opening;
+  const submit = () => { opening = request(); };
+  new Function('document', 'nd_load_opening_tab', block)(
+    { body, getElementById: (id) => (id === tab + '_submit' ? { click: submit } : null) },
+    submit);
+  return { opening, later: request() };
+}
+
+// The server cannot tell this submit from a person's any other way, and adding
+// a history entry for it traps Back on a report (xt/60-pane-history-header.t).
+test('openingTab__submitted_by_the_page_itself__says_so_on_that_request_alone', () => {
+  for (const tab of ['portutilization', 'ipinventory', 'subnets']) {
+    const { opening, later } = openPage(tab);
+    assert.deepEqual(opening, { 'X-Netdisco-Opening-Tab': 'true' }, tab);
+    assert.deepEqual(later, {}, tab + ': a later submit is a person\'s');
+  }
+});

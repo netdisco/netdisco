@@ -3,12 +3,23 @@
             <input name="q" value="[% params.q | html_entity %]" type="hidden"/>
             <div class="clearfix">
               <input class="nd_side-input form-control" placeholder="Remote ID (host name)"
-                type="text" name="remote_id" value="[% params.name | html_entity %]"
+                type="text" name="remote_id" value="[% params.remote_id | html_entity %]"
                 rel="tooltip" data-bs-placement="left" data-bs-title="Remote ID"/>
             </div>
+            [%- # The text field and the list share a name, so a type in the address
+                # goes back to the list if it is there, or else to the text field.
+                # A browser sends each run of spaces in an option as one space,
+                # so the two are compared that way.
+                typed = ''; type_lkp = {}; listed = {};
+                FOREACH opt IN type_list; listed.${opt.collapse} = 1; END;
+                FOREACH type IN params.remote_type;
+                  NEXT UNLESS type.collapse;
+                  IF listed.exists(type.collapse); type_lkp.${type.collapse} = 1;
+                  ELSIF NOT typed; typed = type; END;
+                END %]
             <div class="clearfix">
               <input class="nd_side-input form-control" placeholder="Remote Type (platform)"
-                type="text" name="remote_type" value="[% params.name | html_entity %]"
+                type="text" name="remote_type" value="[% typed | html_entity %]"
                 rel="tooltip" data-bs-placement="left" data-bs-title="Remote Type"/>
             </div>
             <div class="clearfix">
@@ -16,7 +27,7 @@
                 multiple name="remote_type"
                 rel="tooltip" data-bs-placement="left" data-bs-title="Remote Type">
                 [% FOREACH opt IN type_list %]
-                    <option[% ' selected="selected"' IF type_lkp.exists(opt) %]>[% opt | html_entity %]</option>
+                    <option[% ' selected="selected"' IF type_lkp.exists(opt.collapse) %]>[% opt | html_entity %]</option>
                 [% END %]
               </select>
             </div>
