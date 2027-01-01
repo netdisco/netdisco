@@ -7,7 +7,7 @@
   "order": [[3,"desc"]],
   "columns": [
     {"data":"ip","render":{"name":"deviceName"}},
-    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data","flags":"c_nodes=on"}},
+    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data","flags":"c_nodes=on&prefer=port"}},
     {"data":"description","render":"escape"},
     {"data":"mac_count","searchable":false,"render":"number"}
   ]

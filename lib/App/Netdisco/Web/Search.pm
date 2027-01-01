@@ -55,6 +55,7 @@ sub _mac_search_target {
             tab => 'ports',
             q => $ports->[0]->ip,
             f => $ports->[0]->port,
+            prefer => 'port', # or a port named "24" is read as VLAN 24
             c_mac => 'on',
             c_nodes => 'on',
             c_neighbors => 'on',

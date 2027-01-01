@@ -91,7 +91,7 @@
       </td>
       <td>Device Port</td>
       <td class="nd_center-cell">
-            <a href="[% device_ports | none %]&q=[% port.ip | uri %]&f=[% port.port | uri %]&c_mac=on&c_nodes=on&c_neighbors=on">
+            <a href="[% device_ports | none %]&q=[% port.ip | uri %]&f=[% port.port | uri %]&c_mac=on&c_nodes=on&c_neighbors=on&prefer=port">
                 [% port.device.dns || port.ip | html_entity %] - [% port.descr | html_entity %]</a>
             <br />([% port.ip | html_entity %] - [% port.device.name | html_entity %] - &quot;[% port.name | html_entity %]&quot;)
       </td>

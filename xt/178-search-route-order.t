@@ -124,7 +124,7 @@ is($mac_lookups, 0, 'search_partial_mac__does_not_look_for_a_port_by_mac');
 is_deeply(outcome(search_for($mac,
     devices => ['192.0.2.1'],
     mac_ports => [ FakePort->new(ip => '192.0.2.1', port => 'Gi1/0/1') ])),
-  ['/device', { tab => 'ports', q => '192.0.2.1', f => 'Gi1/0/1',
+  ['/device', { tab => 'ports', q => '192.0.2.1', f => 'Gi1/0/1', prefer => 'port',
                 c_mac => 'on', c_nodes => 'on', c_neighbors => 'on' }],
   'search_mac__matches_one_port__opens_ports_tab_filtered_to_it_even_though_a_device_matches_too');
 is($mac_lookups, 1, 'search_mac__looks_for_ports_by_mac_once');

@@ -8,7 +8,7 @@
     {"data":"ip","visible":false,"render":"escape"},
     {"data":"dns","visible":false,"render":"escape"},
     {"data":"device_name","visible":false,"render":"escape"},
-    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data"}},
+    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data","flags":"prefer=port"}},
     {"data":"port_name","render":"escape"},
     {"data":"descr","render":"escape"},
     {"data":"channel","className":"nd_center-cell","render":"escape"},

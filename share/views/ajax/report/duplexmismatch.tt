@@ -9,14 +9,14 @@
     {
       "data": "left_port",
       "type": "portsort",
-      "render": {"name":"devicePortsLink","q":"left_dns","f":"data","flags":"c_duplex=on","qFallback":"left_ip"}
+      "render": {"name":"devicePortsLink","q":"left_dns","f":"data","flags":"c_duplex=on&prefer=port","qFallback":"left_ip"}
     },
     {"data":"left_duplex","render":"capitalize"},
     {"data":"right_ip","render":{"name":"deviceName","dns":"right_dns","ip":"right_ip"}},
     {
       "data": "right_port",
       "type": "portsort",
-      "render": {"name":"devicePortsLink","q":"right_dns","f":"data","flags":"c_duplex=on","qFallback":"right_ip"}
+      "render": {"name":"devicePortsLink","q":"right_dns","f":"data","flags":"c_duplex=on&prefer=port","qFallback":"right_ip"}
     },
     {"data":"right_duplex","render":"capitalize"}
   ]

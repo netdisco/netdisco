@@ -12,7 +12,7 @@
         "name": "devicePortsLinkNamed",
         "q": "data",
         "f": "port.port",
-        "flags": "c_nodes=on&n_ssid=on",
+        "flags": "c_nodes=on&n_ssid=on&prefer=port",
         "label": {"dns":"device.dns","name":"device.name","ip":"ip"},
         "suffix": "port.port"
       }

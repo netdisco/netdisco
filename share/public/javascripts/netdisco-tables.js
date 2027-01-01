@@ -405,9 +405,9 @@ const ndTables = (function () {
       return function (data, type, row) {
         const name = get(row, 'device.dns') || get(row, 'device.name');
         const below = name ? '<br>(' + esc(name) + ')' : '';
-        return (
-          link(portsUrl + '&q=' + enc(data) + '&f=' + enc(row.port), esc(data) + ' [' + esc(row.port) + ']') + below
-        );
+        // without prefer, a port named "24" is read as VLAN 24
+        const href = portsUrl + '&q=' + enc(data) + '&f=' + enc(row.port) + '&prefer=port';
+        return link(href, esc(data) + ' [' + esc(row.port) + ']') + below;
       };
     },
 

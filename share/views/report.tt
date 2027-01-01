@@ -47,7 +47,7 @@
       <span id="nd_device-name">
         <a href="[% device_ports | none %]&q=[% params.q | uri %]">[% params.q | html_entity %]</a>
         -
-        <a href="[% device_ports | none %]&q=[% params.q | uri %]&f=[% params.f | uri %]">[% params.f | html_entity %]</a>
+        <a href="[% device_ports | none %]&q=[% params.q | uri %]&f=[% params.f | uri %]&prefer=port">[% params.f | html_entity %]</a>
       </span>
       [% ELSIF report.provides_csv %]
       <span id="nd_device-name">
