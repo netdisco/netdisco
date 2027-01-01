@@ -11,6 +11,7 @@
   * #1916 show VLANs in Port search by VLAN, and fix its CSV columns
   * #1898 keep an XOS LAG master's own LLDP neighbour during discover
   * #1902 keep Ports tab settings when it's opened from a link
+  * #1917 say when a failed native VLAN change has still moved the pvid
 
 2.123001 - 2026-12-27
 
