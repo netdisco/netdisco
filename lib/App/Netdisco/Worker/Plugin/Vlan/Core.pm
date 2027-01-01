@@ -30,17 +30,20 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
   # ports too; most other classes refuse set_i_pvid and make the whole change
   # in set_i_vlan. So only the vlan result is the job's result, but a pvid
   # that did change is left changed, and the operator needs to know that.
-  my $pvid = _action($job, 'pvid');
+  # RapidCity and Extreme set the pvid but have no i_pvid to confirm it with.
+  my ($pvid, $pvid_accepted) = _action($job, 'pvid');
   debug sprintf 'vlan: pvid set on %s: %s', $job->device, $pvid->log;
 
-  my $vlan = _action($job, 'vlan');
-  if ($pvid->is_ok and $vlan->status eq 'error') {
-      $vlan->log( sprintf '%s (the pvid on %s was set to [%s] first, and stays set)',
-        $vlan->log, $job->device, $job->extra );
+  my ($vlan) = _action($job, 'vlan');
+  if ($pvid_accepted and $vlan->status eq 'error') {
+      $vlan->log( sprintf '%s (the pvid on %s was set to [%s] first, %s)',
+        $vlan->log, $job->device, $job->extra,
+        ($pvid->is_ok ? 'and stays set' : 'but that could not be confirmed') );
   }
   return $vlan;
 });
 
+# returns the Status, and true if the device accepted the set
 sub _action {
   my ($job, $slot) = @_;
   my ($device, $pn, $data) = map {$job->$_} qw/device port extra/;
@@ -63,13 +66,13 @@ sub _action {
   $snmp->clear_cache;
   my $state = ($snmp->$getter(vars->{'iid'}) || '');
   if (ref {} ne ref $state or $state->{ vars->{'iid'} } ne $data) {
-      return Status->error("Verify of [$pn] $slot failed on $device");
+      return (Status->error("Verify of [$pn] $slot failed on $device"), 1);
   }
 
   # update netdisco DB
   vars->{'port'}->update({$slot => $data});
 
-  return Status->done("Updated [$pn] $slot on [$device] to [$data]");
+  return (Status->done("Updated [$pn] $slot on [$device] to [$data]"), 1);
 }
 
 true;

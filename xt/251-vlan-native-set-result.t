@@ -141,6 +141,18 @@ subtest 'vlan__pvid_works_vlan_not_verified__job_error_says_pvid_changed' => sub
     'the log says the pvid on the switch did change';
 };
 
+subtest 'vlan__pvid_not_confirmed_vlan_fails__job_error_says_pvid_accepted' => sub {
+  # RapidCity: a tagged port takes the pvid, but there is no i_pvid to read it
+  # back with, and set_i_vlan then refuses the port
+  no warnings 'redefine';
+  local *FakeSNMP::i_pvid = sub { return };
+  my $job = run_job(fail => { vlan => 'IfIndex: 10101 sends its PVID tagged (tagAll)' });
+  is $job->status, 'error', 'the job fails';
+  like $job->log, qr/sends its PVID tagged .+pvid on 192\.0\.2\.1 was set to \[20\] first, but that could not be confirmed/,
+    'the log gives the vlan error and says the pvid set was accepted';
+  is_deeply \@stored, [], 'nothing is stored, as nothing was confirmed';
+};
+
 subtest 'vlan__both_fail__job_error_without_pvid_note' => sub {
   my $job = run_job(fail => { pvid => 'VLAN set not supported.', vlan => 'VLAN set not supported.' });
   is $job->status, 'error', 'the job fails';
