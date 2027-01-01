@@ -30,7 +30,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
   # ports too; most other classes refuse set_i_pvid and make the whole change
   # in set_i_vlan. So only the vlan result is the job's result, but a pvid
   # that did change is left changed, and the operator needs to know that.
-  # RapidCity and Extreme set the pvid but have no i_pvid to confirm it with.
+  # A pvid the device took but that does not read back is reported as such.
   my ($pvid, $pvid_accepted) = _action($job, 'pvid');
   debug sprintf 'vlan: pvid set on %s: %s', $job->device, $pvid->log;
 
