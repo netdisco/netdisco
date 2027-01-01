@@ -7,18 +7,23 @@
 # API counted it until expire_nodes, 90 days by default.
 #
 # Claims, kept apart:
-#   - a MAC seen on a port in a new VLAN has its row in the old VLAN, and in
-#     VLAN 0, on that port archived, and time_recent moves as for a port move;
+#   - a MAC seen on a port in a new VLAN has its row in the old VLAN on that
+#     port archived, and time_recent moves as for a port move;
+#   - a MAC seen in a known VLAN has its VLAN 0 rows on any port of that switch
+#     archived, after a short read too: the first read that gives a switch's
+#     VLANs, as on EXOS from SNMP::Info 3.986002, left the host there twice;
 #   - a MAC seen in two VLANs of one port in the same read (a trunk to a
 #     hypervisor or router) stays active in both, also when a filter drops it
 #     from one of them (macsuck_no_vlan, an uplink, a neighbour's MAC on a
 #     topology edge port) or sanity_macs moves it to a LAG master;
-#   - a MAC seen only in VLAN 0 archives nothing on its port;
-#   - other MACs, other ports and other switches are left alone;
-#   - after a short forwarding table walk nothing on the port is archived, nor
-#     after a CLI read that failed, was refused or never got back to the prompt,
-#     even when the SNMP read before it was whole, nor when a site's own worker
-#     said its read was short; the rows that were read are stored;
+#   - a MAC seen only in VLAN 0 archives nothing on its port, but its rows on
+#     other ports and switches as before, after a short read too;
+#   - other MACs, other ports (apart from VLAN 0 rows) and other switches are
+#     left alone;
+#   - after a short forwarding table walk no known VLAN's row on the port is
+#     archived, nor after a CLI read that failed, was refused or never got back
+#     to the prompt, even when the SNMP read before it was whole, nor when a
+#     site's own worker said its read was short; the rows read are stored;
 #   - a VLAN the SNMP session could not be switched to is not read, so it gets
 #     no MACs from the VLAN before, and nothing on the port is archived;
 #   - with enable_incomplete_walk_protection off, no SNMP read counts as whole.
@@ -341,11 +346,50 @@ sub cases {
     is state_of($SW, 'Gi1/1', '20', $HOST), 'active';
   };
 
+  foreach my $short (0, 1) {
+    my $read = $short ? 'shortRead' : 'wholeRead';
+    case "vlanZeroRows_knownVlanSeen_${read}__archived_on_every_port" => sub {
+      seed([$SW, 'Gi1/1', '0', $HOST, 1], [$SW, 'Gi1/2', '0', $HOST, 1],
+           [$SW, 'Gi1/1', '0', $PEER, 1], [$SW2, 'Gi1/1', '0', $HOST, 1]);
+      vars->{'macsuck_incomplete'} = $short;
+      macsuck_store(fwtable => { 20 => { 'Gi1/2' => { $HOST => 1 } } });
+      is state_of($SW, 'Gi1/1', '0', $HOST), 'archived', 'the port it left';
+      is state_of($SW, 'Gi1/2', '0', $HOST), 'archived', 'the port it is on';
+      is state_of($SW, 'Gi1/2', '20', $HOST), 'active', 'VLAN 20 row active';
+      is state_of($SW, 'Gi1/1', '0', $PEER), 'active', 'another MAC';
+      is state_of($SW2, 'Gi1/1', '0', $HOST), 'active', 'another switch (as before)';
+    };
+  }
+
+  # one MAC on two ports, one of them without a VLAN: the store phase does not
+  # write or refresh that VLAN 0 entry, so its row is from an earlier read
+  case 'vlanZeroAndKnownVlanSeen__different_ports__only_known_vlan_active' => sub {
+    seed([$SW, 'Gi1/1', '0', $HOST, 1]);
+    macsuck_store(fwtable => { 0  => { 'Gi1/1' => { $HOST => 1 } },
+                               20 => { 'Gi1/2' => { $HOST => 1 } } });
+    is state_of($SW, 'Gi1/1', '0', $HOST), 'archived', 'VLAN 0 row';
+    is state_of($SW, 'Gi1/2', '20', $HOST), 'active', 'VLAN 20 row';
+  };
+
+  # with the walk protection off every SNMP read counts as short, so a short
+  # read must not keep the old row of a host that moved to a port without VLANs
+  case 'shortRead_onlyVlanZeroSeen__old_ports__archived_as_before' => sub {
+    seed([$SW, 'Gi1/1', '0', $HOST, 1], [$SW, 'Gi1/3', '20', $HOST, 1],
+         [$SW2, 'Gi1/1', '20', $HOST, 1]);
+    vars->{'macsuck_incomplete'} = 1;
+    macsuck_store(fwtable => { 0 => { 'Gi1/2' => { $HOST => 1 } } });
+    is state_of($SW, 'Gi1/1', '0', $HOST), 'archived', 'VLAN 0 row';
+    is state_of($SW, 'Gi1/3', '20', $HOST), 'archived', 'known VLAN row';
+    is state_of($SW2, 'Gi1/1', '20', $HOST), 'archived', 'known VLAN row on another switch';
+  };
+
   case 'onlyVlanZeroSeen__known_vlan_row__kept' => sub {
-    seed([$SW, 'Gi1/1', '10', $HOST, 1]);
-    macsuck_store(fwtable => { 0 => { 'Gi1/1' => { $HOST => 1 } } });
+    seed([$SW, 'Gi1/1', '10', $HOST, 1], [$SW, 'Gi1/1', '0', $PEER, 1]);
+    macsuck_store(fwtable => { 0 => { 'Gi1/1' => { $HOST => 1, $PEER => 1 } } });
     is state_of($SW, 'Gi1/1', '10', $HOST), 'active', 'VLAN 10 row kept';
     is state_of($SW, 'Gi1/1', '0', $HOST), 'active', 'VLAN 0 row stored';
+    like recent_of($SW, 'Gi1/1', '0', $PEER), qr/^\Q$THEN\E/,
+      'VLAN 0 row seen again: nothing moved';
   };
 
   case 'portMovedVlan__others__untouched' => sub {

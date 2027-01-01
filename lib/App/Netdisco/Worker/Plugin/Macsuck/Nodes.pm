@@ -266,7 +266,8 @@ Writes a fresh entry to the Netdisco C<node> database table. Will mark old
 entries for this data as no longer C<active>.
 
 All four fields in the tuple are required. If you don't know the VLAN ID,
-Netdisco supports using ID "0".
+Netdisco supports using ID "0". When you do know it, the MAC's active entries in
+VLAN "0" on any port of this switch are marked as no longer C<active>.
 
 Optionally, a fifth argument can be the literal string passed to the time_last
 field of the database record. If not provided, it defaults to C<LOCALTIMESTAMP>.
@@ -274,8 +275,8 @@ field of the database record. If not provided, it defaults to C<LOCALTIMESTAMP>.
 Optionally, a sixth argument is a list (array reference) of every VLAN the MAC
 was seen in on this port in the same read. When it is given and the VLAN is
 known, the MAC's other active entries on this switch port, in VLANs not in that
-list or in VLAN "0", are marked as no longer C<active>, as they are when it
-moves to another port. Without it, entries on this port are left as they are.
+list, are marked as no longer C<active>, as they are when it moves to another
+port. Without it, entries on this port in known VLANs are left as they are.
 
 =head2 vlans_seen( $fwtable, \%device_ports )
 
@@ -349,6 +350,12 @@ sub store_node {
           vlan   => { -not_in => [ List::MoreUtils::uniq(
                                      grep {$_} $vlan, @$seen_vlans) ] },
         } if $vlan and ref [] eq ref $seen_vlans;
+
+    # the store phase leaves out a MAC's VLAN 0 entries when it has a known
+    # VLAN, on any port and after a short read too, so its VLAN 0 row on this
+    # switch is from an earlier read, as when SNMP::Info starts to give a
+    # switch's VLANs
+    push @moved, { switch => $ip, vlan => 0 } if $vlan;
 
     my $old = $nodes->search(
         { mac   => $mac,
