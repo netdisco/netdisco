@@ -23,6 +23,12 @@
         Sorry, no such device is known.
       </div>
       [% END %]
+      [% IF vars.denied %]
+      <div class="alert alert-dismissible fade show">
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        Sorry, you do not have permission to see that page.
+      </div>
+      [% END %]
       [% IF vars.notfound %]
       <div class="alert alert-dismissible fade show">
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>

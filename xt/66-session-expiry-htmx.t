@@ -56,5 +56,6 @@ like $xhr->content, qr{unauthorized}, 'it still gets the short message';
 my $plain = dancer_response(GET => '/login/denied');
 is $plain->status, 200, 'a plain request still renders the login page';
 like $plain->content, qr{name="password"}, 'with a form to log in with';
+unlike $plain->content, qr{do not have permission}, 'and no word of a missing role';
 
 done_testing;

@@ -527,6 +527,11 @@ hook permission_denied => sub {
 any qr{^/(?:login(?:/denied)?)?} => sub {
     my $api = ((request->accept and request->accept =~ m/(?:json|javascript)/) ? true : false);
 
+    # A user who is signed in gets the home page here, which looks like a
+    # broken link unless it says that the role is what was missing.
+    my $denied = (session('logged_in_user')
+      and request->path_info eq '/login/denied');
+
     if ($api) {
       header('Content-Type' => 'application/json');
       status('unauthorized');
@@ -546,7 +551,7 @@ any qr{^/(?:login(?:/denied)?)?} => sub {
       # carries the address bar in HX-Current-URL, which is where they were.
       my $back = request->header('HX-Current-URL') || param('return_url');
       header('HX-Redirect' =>
-        uri_for('/login', { return_url => $back })->path_query);
+        uri_for(($denied ? '/login/denied' : '/login'), { return_url => $back })->path_query);
       status('unauthorized');
       return '';
     }
@@ -556,6 +561,7 @@ any qr{^/(?:login(?:/denied)?)?} => sub {
       return '<div class="col-md-2 alert alert-danger"><i class="fas fa-ban"></i> Error: unauthorized.</div>';
     }
     else {
+      var('denied' => true) if $denied;
       template 'index', {
         return_url => param('return_url')
       }, { layout => 'main' };
