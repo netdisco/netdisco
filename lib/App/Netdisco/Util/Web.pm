@@ -82,8 +82,9 @@ The address lacks one of the options that the sidebar's form always sends
 (its selects, radios and text fields), so it came from a link rather than from
 the form. Those are the options with a default, leaving out checkboxes: any
 option with a C<label>, as every column has, or with a default of C<checked>.
-The options it leaves out are then not choices, whereas a form leaves out only
-the checkboxes that are unticked. False for a sidebar of checkboxes alone,
+On the Ports tab they include the filter, C<f>, which is sent even when empty.
+The options a link leaves out are then not choices, whereas a form leaves out
+only the checkboxes that are unticked. False for a sidebar of checkboxes alone,
 which cannot tell the two apart.
 
 =cut
@@ -96,6 +97,7 @@ sub request_is_sidebar_link {
                            and not $config->{$_}->{'label'}
                            and $config->{$_}->{'default'} ne 'checked' }
                     keys %$config;
+  push @always_sent, 'f' if $key eq 'device_ports';
 
   return 0 unless scalar @always_sent;
   return (grep { not defined param($_) } @always_sent) ? 1 : 0;

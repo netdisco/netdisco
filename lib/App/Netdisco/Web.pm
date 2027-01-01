@@ -504,8 +504,10 @@ hook 'before_template' => sub {
             $tokens->{$sidebar_key} = uri_for("/$mode/$report");
         }
 
-        add_query_params($tokens->{$sidebar_key},
-          %{ var('sidebar_defaults')->{$sidebar_key} });
+        # a saved "Not" in a link to a port would open every port but that one
+        my %options = %{ var('sidebar_defaults')->{$sidebar_key} };
+        delete @options{qw/invert partial/} if $sidebar_key eq 'device_ports';
+        add_query_params($tokens->{$sidebar_key}, %options);
 
         # fix Plugin Template Variables to be only path+query
         $tokens->{$sidebar_key} = $tokens->{$sidebar_key}->path_query;

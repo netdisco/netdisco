@@ -170,26 +170,26 @@ my @ports_pairs = ('age_num=', 'age_unit=days', 'c_mac=%C3%A9', 'c_name=Z%C3%BCr
   'c_port=%C3%A9', 'mac_format=one', 'mac_format=two');
 
 subtest 'ports_link__options_in_request__repeats_them_encoded_once' => sub {
-    render_login_page("/device?tab=ports&$ports_options");
+    render_login_page("/device?tab=ports&f=&$ports_options");
 
     is_deeply pairs_with_value(ports_link_query()), [ @ports_pairs, 'tab=ports' ],
       'each value is there as it was sent';
 
     my %named = map {; s/=.*//r => 1 } @{ pairs(ports_link_query()) };
     is_deeply [ sort keys %named ],
-      [ sort 'tab', keys %{ setting('sidebar_defaults')->{device_ports} } ],
-      'an option without a value is there by name';
+      [ sort 'tab', grep { !m/^(?:invert|partial)$/ } keys %{ setting('sidebar_defaults')->{device_ports} } ],
+      'an option without a value is there by name, all but "Not" and "Partial Match"';
 };
 
 subtest 'ports_cookie__options_in_request__keeps_them_encoded_once' => sub {
-    render_login_page("/device?tab=ports&$ports_options");
+    render_login_page("/device?tab=ports&f=&$ports_options");
 
     is_deeply pairs_with_value(ports_cookie()->value), \@ports_pairs,
       'each value is there as it was sent';
 };
 
 subtest 'ports_cookie__sent_back__gives_the_link_the_same_options' => sub {
-    render_login_page("/device?tab=ports&$ports_options");
+    render_login_page("/device?tab=ports&f=&$ports_options");
     my $cookie_header = ports_cookie()->to_header =~ s/;.*//r;
 
     render_login_page('/login', $cookie_header);
@@ -200,12 +200,12 @@ subtest 'ports_cookie__sent_back__gives_the_link_the_same_options' => sub {
 
 subtest 'ports_link_and_cookie__many_options__take_no_more_calls_than_few' => sub {
     my $options = setting('sidebar_defaults')->{device_ports};
-    my $calls_for_few = render_login_page('/device?tab=ports&age_num=3&age_unit=months&mac_format=IEEE&c_port=on');
+    my $calls_for_few = render_login_page('/device?tab=ports&f=&age_num=3&age_unit=months&mac_format=IEEE&c_port=on');
 
     my @added = map {"c_xt$_"} 1 .. 100;
     $options->{$_} = { default => undef } for @added;
     my $calls_for_many = render_login_page(
-      '/device?tab=ports&age_num=3&age_unit=months&mac_format=IEEE&c_port=on&'. join '&', map {"$_=on"} @added);
+      '/device?tab=ports&f=&age_num=3&age_unit=months&mac_format=IEEE&c_port=on&'. join '&', map {"$_=on"} @added);
     delete @{$options}{@added};
 
     is scalar(grep { m/^c_xt/ } @{ pairs_with_value(ports_link_query()) }), 100,
