@@ -23,6 +23,7 @@
     now an uplink, so port control needs portctl_uplinks there. Hosts on EXOS
     switches are now stored with their VLAN instead of VLAN 0
   * #1921 open the device page from a link that uses the device's name
+  * #1920 match a running job's device whole in the duplicate check
 
 2.123001 - 2026-12-27
 
