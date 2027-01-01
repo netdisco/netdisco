@@ -179,6 +179,10 @@ sub store_neighbors {
   # allow fallback from v6 to try v4
   my %success_with_index = ();
 
+  # includes an entry with no address, which the loop below never sees
+  my %has_entry = map {($interfaces->{$_} => 1)}
+    grep { defined $_ and defined $interfaces->{$_} } values %{ $c_if || {} };
+
   NEIGHBOR: foreach my $pair ((sort { $a->key cmp $b->key } pairs %c_ipv6),
                               (sort { $a->key cmp $b->key } pairs %$c_ip)) {
 
@@ -343,7 +347,8 @@ sub store_neighbors {
           manual_topo => \"false",
       })->discard_changes();
       $written{$port} = 1;
-      push @lag_members, [$portrow, $remote_ip]
+      # a later entry for this port changes $portrow, so keep this remote port
+      push @lag_members, [$portrow, $remote_ip, $remote_port]
         if defined $portrow->slave_of and $portrow->slave_of ne $port;
   }
 
@@ -356,7 +361,7 @@ sub store_neighbors {
   my %own_neighbor = %written;
 
   foreach my $member (@lag_members) {
-      my ($portrow, $remote_ip) = @$member;
+      my ($portrow, $remote_ip, $remote_port) = @$member;
 
       if ($own_neighbor{ $portrow->slave_of }) {
           debug sprintf ' [%s] neigh - LAG master %s keeps its own neighbor, not that of member %s',
@@ -379,6 +384,16 @@ sub store_neighbors {
           next;
       }
 
+      # A physical master can have a neighbor that could not be stored above, or
+      # that a cut-short walk missed, so its member's would be the wrong cable.
+      # Once stored, later short walks would keep it.
+      if ($master and ($master->slave_of || '') eq $master->port
+          and ($has_entry{ $master->port } or scalar @$incomplete)) {
+          debug sprintf ' [%s] neigh - LAG master %s is not filled from member %s, as it may have its own neighbor',
+            $device->ip, $master->port, $portrow->port;
+          next;
+      }
+
       # SNMP::Info lists an XOS master as a member of its own LAG, so a master
       # whose slave_of is itself is still a master
       if ($peer_device and $peer_device->in_storage and $master
@@ -387,7 +402,7 @@ sub store_neighbors {
 
           my $peer_port = schema('netdisco')->resultset('DevicePort')->single({
             ip   => $peer_device->ip,
-            port => $portrow->remote_port,
+            port => $remote_port,
           });
 
           debug sprintf ' [%s] neigh - LAG master %s takes neighbor %s from member %s',

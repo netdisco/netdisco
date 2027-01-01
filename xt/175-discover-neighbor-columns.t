@@ -489,6 +489,67 @@ subtest 'neighbors__lag_master_with_manual_link__keeps_it' => sub {
   is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
 };
 
+subtest 'neighbors__lag_member_with_two_neighbors__master_gets_matching_port' => sub {
+  # the second neighbor is not in Netdisco, so only the first fills the master
+  no warnings 'redefine';
+  local *FakePeer::in_storage = sub { $_[0]->ip ne '192.0.2.77' };
+  run_neighbors(%xos_lag, more_ports => ['1:54', 'Po1'],
+    port_cols => { '1:54' => { slave_of => 'Po1' } },
+    snmp => { interfaces => { 1054 => '1:54' },
+      c_if   => { '1.1054.1' => 1054, '1.1054.2' => 1054 },
+      c_ip   => { '1.1054.1' => '192.0.2.20', '1.1054.2' => '192.0.2.77' },
+      c_port => { '1.1054.1' => 'Ethernet27/1', '1.1054.2' => 'eth0' } });
+  my $master = last_write_to('Po1');
+  is $master->[2]{remote_ip},   '192.0.2.20',     'the master takes the known neighbor';
+  is $master->[2]{remote_port}, 'Port-Channel27', 'and the LAG of the port that neighbor named';
+};
+
+subtest 'neighbors__short_walk_missed_lag_master__keeps_stored_neighbor' => sub {
+  my %master = (is_master => 1, slave_of => '1:53', remote_ip => '192.0.2.30');
+  run_neighbors(%xos_lag, port_cols => { %{ $xos_lag{port_cols} }, '1:53' => \%master },
+    snmp => { %{ xos_snmp(undef, '1.1054.1') }, fail_on_read => { c_ip => outcome('c_ip') } });
+  ok !last_write_to('1:53'), 'the master is left alone';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
+};
+
+# a wrong neighbor stored now would be kept by every later short walk
+subtest 'neighbors__first_short_walk_missed_lag_master__not_given_members_neighbor' => sub {
+  run_neighbors(%xos_lag,
+    snmp => { %{ xos_snmp(undef, '1.1054.1') }, fail_on_read => { c_ip => outcome('c_ip') } });
+  ok !last_write_to('1:53'), 'the master is left empty';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
+};
+
+# an entry with neither an address nor an ID is skipped
+sub unusable_master_entry {
+  my $snmp = xos_snmp('1.1053.1', '1.1054.1');
+  $snmp->{c_ip}{'1.1053.1'} = '0.0.0.0';
+  delete $snmp->{c_id}{'1.1053.1'};
+  return $snmp;
+}
+
+subtest 'neighbors__physical_lag_master_entry_skipped__not_given_members_neighbor' => sub {
+  run_neighbors(%xos_lag, snmp => unusable_master_entry());
+  ok !last_write_to('1:53'), 'the master has a neighbor, though not one that can be stored';
+};
+
+subtest 'neighbors__physical_lag_master_neighbor_without_address__not_given_members_neighbor' => sub {
+  # SNMP::Info has no c_ip row for a neighbor with no management address and
+  # a chassis ID that is not a MAC address, only the rest of its entry
+  my $snmp = xos_snmp('1.1053.1', '1.1054.1');
+  delete $snmp->{c_ip}{'1.1053.1'};
+  run_neighbors(%xos_lag, snmp => $snmp);
+  ok !last_write_to('1:53'), 'the master is left empty';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
+};
+
+subtest 'neighbors__logical_lag_master_entry_skipped__filled_from_member' => sub {
+  # not its own member, so not a physical port with a cable of its own
+  run_neighbors(%xos_lag, snmp => unusable_master_entry(),
+    port_cols => { %{ $xos_lag{port_cols} }, '1:53' => { is_master => 1 } });
+  is last_write_to('1:53')->[2]{remote_ip}, '192.0.2.20', 'from its member, as before';
+};
+
 subtest 'neighbors__two_manual_links__each_its_own_transaction' => sub {
   my $second_link = { dev1 => '192.0.2.1', port1 => 'Gi1/2', dev2 => '192.0.2.20', port2 => 'Gi0/8' };
   run_neighbors(links => [$manual_link, $second_link], peer_ports => ['Gi0/9', 'Gi0/8']);
