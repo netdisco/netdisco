@@ -79,11 +79,12 @@ sub request_is_device {
 =head2 request_is_sidebar_link( $sidebar_key )
 
 The address lacks one of the options that the sidebar's form always sends
-(its selects, radios and text fields, being every option with a default other
-than C<checked>), so it came from a link rather than from the form. The
-options it leaves out are then not choices, whereas a form leaves out only the
-checkboxes that are unticked. False for a sidebar of checkboxes alone, which
-cannot tell the two apart.
+(its selects, radios and text fields), so it came from a link rather than from
+the form. Those are the options with a default, leaving out checkboxes: any
+option with a C<label>, as every column has, or with a default of C<checked>.
+The options it leaves out are then not choices, whereas a form leaves out only
+the checkboxes that are unticked. False for a sidebar of checkboxes alone,
+which cannot tell the two apart.
 
 =cut
 
@@ -92,6 +93,7 @@ sub request_is_sidebar_link {
   my $config = setting('sidebar_defaults')->{$key} || {};
 
   my @always_sent = grep { defined $config->{$_}->{'default'}
+                           and not $config->{$_}->{'label'}
                            and $config->{$_}->{'default'} ne 'checked' }
                     keys %$config;
 

@@ -35,6 +35,22 @@ BEGIN {
 }
 
 use App::Netdisco;
+
+# two more Ports columns, as a site adds them: a custom field, whose default
+# ends up as '', and a plugin's, 'on'. no shipped column has either, so without
+# these the tests missed a form being read as a link
+BEGIN {
+    require Dancer;
+    Dancer::config()->{custom_fields}
+      = { device => [], device_port => [ { name => 'socket', label => 'Wall Socket' } ] };
+
+    package XtPortColumn;
+    use Dancer ':syntax';
+    use App::Netdisco::Web::Plugin;
+    register_device_port_column({
+      name => 'xt_rack', label => 'Rack', position => 'right', default => 'on' });
+}
+
 use App::Netdisco::Web;
 use Dancer qw/:syntax :tests/;
 use Dancer::Test;
@@ -47,7 +63,7 @@ use Test::Netdisco::Snapshot 'render_template';
 
 setting('no_auth' => 1);
 
-foreach my $path (qw{/ajax/xtprobe/device/ports /ajax/xtprobe/search/port}) {
+foreach my $path (qw{/ajax/xtprobe/device/ports /ajax/xtprobe/search/port /ajax/xtprobe/search/node}) {
     ajax $path => sub {
         my $tokens = {};
         Dancer::Factory::Hook->execute_hooks('before_template_render', $tokens);
@@ -120,6 +136,36 @@ subtest 'ports__link_naming_no_options__keeps_the_saved_choices' => sub {
     is $s->{age_unit}, 'weeks', 'and its unit';
 };
 
+subtest 'ports__link_naming_a_port__leaves_out_a_saved_not_and_partial' => sub {
+    # a saved "Not" would show every port but the one the link is for
+    my $saved = 'c_name=on&age_num=2&age_unit=weeks&mac_format=Cisco&invert=on&partial=on';
+    my $link = '?q=192.0.2.1&f=Gi1/0/1';
+
+    # by hand, and as the Search redirect for a MAC address does
+    foreach my $address ($link, "$link&c_mac=on&c_nodes=on&c_neighbors=on") {
+        my $s = ports($address, $saved)->{sidebar};
+        ok !$s->{invert}, "$address: Not is off";
+        ok !$s->{partial}, 'and Partial Match';
+        is $s->{c_name}, 'on', 'a saved column is kept';
+        is $s->{age_num}, 2, 'and so is free if down for';
+    }
+
+    my $s = ports("$link&invert=on", $saved)->{sidebar};
+    is $s->{invert}, 'on', 'a link that says Not gets it';
+    ok !$s->{partial}, 'but not the Partial Match it does not name';
+
+    is ports('?q=192.0.2.1&f=', $saved)->{sidebar}->{invert}, 'on',
+      'a link with no port keeps the saved Not';
+};
+
+subtest 'node_search__link_with_f__keeps_partial' => sub {
+    # f names a port only on the Ports tab
+    local setting('sidebar_defaults')->{'search_node'}->{'partial'} = { default => 'checked' };
+    my $s = probe('search/node', '?q=192.0.2.9&f=Gi1/0/1')->{sidebar};
+
+    is $s->{partial}, 'checked', 'the default stays';
+};
+
 subtest 'ports__form_address__reads_missing_checkboxes_as_unticked' => sub {
     # what the sidebar form sends, and what a bookmark of its view holds
     my $s = ports('?q=192.0.2.1&c_mac=on&mac_format=IEEE&age_num=6&age_unit=weeks')->{sidebar};
@@ -150,6 +196,42 @@ subtest 'ports__form_address_with_every_box_unticked__turns_them_all_off' => sub
 
     is_deeply [ grep { m/^[cnp]_/ and defined $s->{$_} } sort keys %$s ], [],
       'no column or property is left on';
+};
+
+subtest 'ports__form_address_with_added_columns_unticked__is_still_a_form' => sub {
+    my $form = '?q=192.0.2.1&c_mac=on&mac_format=Cisco&age_num=6&age_unit=weeks';
+
+    my %ticks = (
+      'both unticked' => '',
+      'the custom field unticked' => '&xt_rack=on',
+      'the plugin column unticked' => '&socket=on',
+    );
+    foreach my $case (sort keys %ticks) {
+        my $s = ports($form . $ticks{$case})->{sidebar};
+        is $s->{c_port}, undef, "$case: an unticked column is off";
+        is $s->{socket}, ($ticks{$case} =~ m/socket/ ? 'on' : undef), "$case: the custom field";
+        is $s->{xt_rack}, ($ticks{$case} =~ m/xt_rack/ ? 'on' : undef), "$case: the plugin column";
+        like saved_view(), qr/(?:^|&)age_num=6(?:&|$)/, "$case: the view is saved";
+    }
+};
+
+subtest 'ports__link_naming_an_added_column__keeps_the_rest' => sub {
+    my $s = ports('?q=192.0.2.1&socket=on')->{sidebar};
+
+    is $s->{socket}, 'on', 'the custom field the link names is on';
+    is $s->{xt_rack}, 'on', 'the plugin column keeps its default';
+    is $s->{c_port}, 'checked', 'and so does the Port column';
+    is $s->{age_num}, 3, 'and free if down for';
+    is saved_view(), undef, 'and nothing is saved';
+};
+
+subtest 'ports__column_with_another_default__is_not_expected_of_a_form' => sub {
+    # a column is known by its label, whatever its default
+    local setting('sidebar_defaults')->{'device_ports'}->{'c_mac'} = { label => 'Port MAC', default => 1 };
+    my $s = ports('?q=192.0.2.1&mac_format=IEEE&age_num=6&age_unit=weeks')->{sidebar};
+
+    is $s->{c_mac}, undef, 'the column reads as unticked';
+    is $s->{c_port}, undef, 'and so does one left as shipped';
 };
 
 subtest 'ports__link_with_firstsearch__still_ignores_the_address' => sub {
