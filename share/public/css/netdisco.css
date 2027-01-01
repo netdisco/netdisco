@@ -543,8 +543,47 @@ a:hover, a:focus {
   box-shadow: 0 0 3px rgba(0, 0, 0, 0.15);
   outline: 0;
 }
-.navbar > .container > ul.navbar-nav:first-of-type {
+.navbar > .container > ul.navbar-nav:first-of-type,
+.navbar-collapse > ul.navbar-nav:first-of-type {
   margin-right: 10px;
+}
+/* Nothing can scroll to what is past the end of the fixed bar. When it is full
+   the search box gives up width first, then the names after it. They share what
+   is missing by these factors, and a fraction of a pixel puts dots on a name, so
+   this one is large. */
+.navbar form.d-flex {
+  flex-shrink: 99999;
+  min-width: 170px;
+}
+.navbar .navbar-collapse, .navbar #nq,
+.navbar-collapse > form ~ .navbar-nav,
+.navbar-collapse > form ~ .navbar-nav > .dropdown {
+  min-width: 0;
+}
+/* Folded, the menu scrolls by itself when it is longer than the window. That
+   clips a list opening over its edge, so the reports are listed under their
+   category, and the search button's list is placed on the window, by its button. */
+@media (max-width: 767.98px) {
+  .navbar-expand-md .navbar-brand {
+    max-width: calc(100% - 80px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .navbar-expand-md .navbar-collapse {
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+  }
+  .navbar-expand-md .dropend > .dropdown-menu {
+    display: block;
+    margin: 0 0 0 15px;
+    border: 0;
+  }
+  .navbar-expand-md .nd_navbar-search-group > .dropdown-menu {
+    position: fixed;
+    top: auto;
+    left: min(286px, 100% - 160px);
+    margin-top: 36px;
+  }
 }
 .navbar-brand {
   margin-right: 20px;
