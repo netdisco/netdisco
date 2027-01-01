@@ -142,8 +142,8 @@ subtest 'vlan__pvid_works_vlan_not_verified__job_error_says_pvid_changed' => sub
 };
 
 subtest 'vlan__pvid_not_confirmed_vlan_fails__job_error_says_pvid_accepted' => sub {
-  # RapidCity: a tagged port takes the pvid, but there is no i_pvid to read it
-  # back with, and set_i_vlan then refuses the port
+  # RapidCity before SNMP::Info 3.986002: a tagged port takes the pvid, but
+  # there is no i_pvid to read it back with, and set_i_vlan refuses the port
   no warnings 'redefine';
   local *FakeSNMP::i_pvid = sub { return };
   my $job = run_job(fail => { vlan => 'IfIndex: 10101 sends its PVID tagged (tagAll)' });
