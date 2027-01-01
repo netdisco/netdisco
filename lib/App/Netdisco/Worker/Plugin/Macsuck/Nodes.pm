@@ -10,7 +10,7 @@ use App::Netdisco::Util::Permission 'acl_matches';
 use App::Netdisco::Util::PortMAC 'get_port_macs';
 use App::Netdisco::Util::Device 'match_to_setting';
 use App::Netdisco::Util::Node 'check_mac';
-use App::Netdisco::Util::SNMP 'snmp_comm_reindex';
+use App::Netdisco::Util::SNMP qw/snmp_comm_reindex incomplete_walks_for/;
 use App::Netdisco::Util::Web 'sort_port';
 use App::Netdisco::Util::SNMPText 'decode_snmp_text';
 
@@ -38,6 +38,8 @@ register_worker({ phase => 'early',
   vars->{'fwtable'} = {};
   # VLAN names the SNMP worker read, for the store phase to filter by
   vars->{'macsuck_vlan_names'} = undef;
+  # set when the SNMP or CLI worker did not read every table whole
+  vars->{'macsuck_incomplete'} = 0;
 
   # cache the device ports to save hitting the database for many single rows
   vars->{'device_ports'} = {map {($_->port => $_)}
@@ -84,11 +86,20 @@ register_worker({ phase => 'main', driver => 'cli',
   my ($job, $workerconf) = @_;
   my $device = $job->device;
 
+  # until the CLI table is read whole, even after a whole SNMP read, as the CLI
+  # can show VLANs that SNMP does not, and the store phase runs if this fails
+  my $was_incomplete = vars->{'macsuck_incomplete'};
+  vars->{'macsuck_incomplete'} = 1;
+
   my $cli = App::Netdisco::Transport::SSH->session_for($device)
     or return Status->defer("macsuck failed: could not SSH connect to $device");
 
   # Retrieve data through SSH connection
-  my $macs = $cli->macsuck;
+  my ($macs, $cut_off) = $cli->macsuck;
+  # a refused command gives an empty table, so that is not a whole read either
+  vars->{'macsuck_incomplete'} = $was_incomplete
+    if ($macs and keys %$macs and not $cut_off)
+      or not $cli->platform->can('macsuck');
 
   my $nodecount = 0;
   foreach my $vlan (keys %{ $macs }) {
@@ -114,6 +125,11 @@ register_worker({ phase => 'main', driver => 'snmp',
   my ($job, $workerconf) = @_;
   my $device = $job->device;
 
+  # until every VLAN is walked, as the store phase runs even if this one fails.
+  # then put back, as a site's own worker may have set it
+  my $was_incomplete = vars->{'macsuck_incomplete'};
+  vars->{'macsuck_incomplete'} = 1;
+
   my $snmp = App::Netdisco::Transport::SNMP->reader_for($device)
     or return Status->defer("macsuck failed: could not SNMP connect to $device");
 
@@ -137,7 +153,18 @@ register_worker({ phase => 'main', driver => 'snmp',
   {
     my $guard = guard { snmp_comm_reindex($snmp, $device, 0) };
     foreach my $vlan (@vlan_list) {
+      my $session = $snmp->session // '';
       snmp_comm_reindex($snmp, $device, $vlan);
+
+      # a failed switch keeps the session it had, and a walk would then file
+      # the MACs of the VLAN before under this one. the read stays incomplete
+      if ($session eq ($snmp->session // '')) {
+          debug sprintf ' [%s] macsuck - could not switch to VLAN %s, not reading it',
+            $device->ip, $vlan;
+          $was_incomplete = 1;
+          next;
+      }
+
       my $pv_fwtable =
         walk_fwtable($snmp, $device, $interfaces, $vlan);
 
@@ -153,6 +180,19 @@ register_worker({ phase => 'main', driver => 'snmp',
     }
   }
 
+  # rows are still stored from a short walk, as before, but a MAC missing
+  # from one VLAN of a port is then no sign it left that VLAN. counted from the
+  # job's first walk, as a table an earlier worker read short is cached
+  if (my @short = incomplete_walks_for($device, $snmp, 0,
+        qw/interfaces fw_mac fw_port bp_index qb_fw_vlan/)) {
+      debug sprintf ' [%s] macsuck - %d incomplete forwarding table walks,'
+        .' keeping nodes in other VLANs of their port active', $device->ip, scalar @short;
+  }
+  # with the protection off, a short walk cannot be told from a whole one
+  elsif (setting('enable_incomplete_walk_protection')) {
+      vars->{'macsuck_incomplete'} = $was_incomplete;
+  }
+
   return Status->done("Gathered MAC addresses for $device");
 });
 
@@ -161,6 +201,11 @@ register_worker({ phase => 'store',
 
   my ($job, $workerconf) = @_;
   my $device = $job->device;
+
+  # every VLAN each port reported each MAC in, before the filters below
+  # drop any, so a MAC seen in two VLANs of a port stays active in both
+  my $seen_vlans = vars->{'macsuck_incomplete'} ? undef
+    : vlans_seen(vars->{'fwtable'}, vars->{'device_ports'});
 
   # remove macs on forbidden vlans
   my @vlans = (0, sanity_vlans($device, vars->{'fwtable'},
@@ -187,7 +232,8 @@ register_worker({ phase => 'store',
               delete vars->{'fwtable'}->{0}->{$_}->{$mac}
                 for keys %{ vars->{'fwtable'}->{0} };
 
-              store_node($device->ip, $vlan, $port, $mac, vars->{'timestamp'});
+              store_node($device->ip, $vlan, $port, $mac, vars->{'timestamp'},
+                ($seen_vlans ? [ keys %{ $seen_vlans->{$port}->{$mac} || {} } ] : undef));
               ++$node_count;
           }
       }
@@ -214,7 +260,7 @@ register_worker({ phase => 'store',
 
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-=head2 store_node( $ip, $vlan, $port, $mac, $now? )
+=head2 store_node( $ip, $vlan, $port, $mac, $now?, \@seen_vlans? )
 
 Writes a fresh entry to the Netdisco C<node> database table. Will mark old
 entries for this data as no longer C<active>.
@@ -224,6 +270,19 @@ Netdisco supports using ID "0".
 
 Optionally, a fifth argument can be the literal string passed to the time_last
 field of the database record. If not provided, it defaults to C<LOCALTIMESTAMP>.
+
+Optionally, a sixth argument is a list (array reference) of every VLAN the MAC
+was seen in on this port in the same read. When it is given and the VLAN is
+known, the MAC's other active entries on this switch port, in VLANs not in that
+list or in VLAN "0", are marked as no longer C<active>, as they are when it
+moves to another port. Without it, entries on this port are left as they are.
+
+=head2 vlans_seen( $fwtable, \%device_ports )
+
+Returns every MAC and known VLAN (not "0") in C<$fwtable>, the
+C<< {vlan}{port}{mac} >> table macsuck builds, as C<< {port}{mac}{vlan} >>. A
+MAC on a LAG member is also listed under the LAG's master port, where
+C<sanity_macs> moves it.
 
 =cut
 
@@ -239,8 +298,23 @@ sub archive_stale_nodes {
   })->update({ active => \'false' });
 }
 
+sub vlans_seen {
+  my ($fwtable, $device_ports) = @_;
+  my $seen = {};
+  foreach my $vlan (grep {$_} keys %{ $fwtable || {} }) {
+      foreach my $port (keys %{ $fwtable->{$vlan} }) {
+          my $device_port = $device_ports->{$port};
+          foreach my $on ($port, grep {$_} ($device_port ? $device_port->slave_of : ())) {
+              $seen->{$on}->{$_}->{$vlan} = 1
+                for keys %{ $fwtable->{$vlan}->{$port} };
+          }
+      }
+  }
+  return $seen;
+}
+
 sub store_node {
-  my ($ip, $vlan, $port, $mac, $now) = @_;
+  my ($ip, $vlan, $port, $mac, $now, $seen_vlans) = @_;
   $now ||= 'LOCALTIMESTAMP';
   $vlan ||= 0;
 
@@ -254,15 +328,32 @@ sub store_node {
   schema('netdisco')->txn_do(sub {
     my $nodes = schema('netdisco')->resultset('Node');
 
-    my $old = $nodes->search(
-        { mac   => $mac,
+    my @moved = ({
           # where vlan is unknown, need to archive on all other vlans
           ($vlan ? (vlan => $vlan) : ()),
-          -bool => 'active',
           -not  => {
                     switch => $ip,
                     port   => $port,
                   },
+        });
+
+    # when a port moves to another VLAN its MACs stay on the same port, so
+    # the rows above never matched the old VLAN's row, and the node showed
+    # twice until expire_nodes. archive its rows on this port in VLANs this
+    # read did not see it in (a MAC seen in two VLANs of a port, such as on
+    # a trunk to a hypervisor or router, stays active in both), and in VLAN
+    # 0. not when this VLAN is unknown: that says nothing about which it left
+    push @moved, {
+          switch => $ip,
+          port   => $port,
+          vlan   => { -not_in => [ List::MoreUtils::uniq(
+                                     grep {$_} $vlan, @$seen_vlans) ] },
+        } if $vlan and ref [] eq ref $seen_vlans;
+
+    my $old = $nodes->search(
+        { mac   => $mac,
+          -bool => 'active',
+          -or   => \@moved,
         })->update( { active => \'false' } );
 
     # new data

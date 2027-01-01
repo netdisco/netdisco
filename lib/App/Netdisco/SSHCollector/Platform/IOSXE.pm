@@ -54,6 +54,13 @@ and that VRF and every one not yet read are 0.
 A subclass that overrides C<arpnip> must also override C<arpnip_by_vrf>, or
 with C<store_vrfs> on this C<arpnip_by_vrf> is used instead of the override.
 
+=item B<macsuck($host, $ssh, $args)>
+
+Returns C<{ VLAN =E<gt> { PORT =E<gt> { MACADDR =E<gt> COUNT } } }>, or nothing when the
+session fails. When C<show mac address-table> does not return to the prompt,
+that is the rows which arrived whole, and in list context a second, true value
+follows, so that no MAC is taken to have left a VLAN that was not read.
+
 =back
 
 =cut
@@ -438,7 +445,14 @@ sub macsuck {
   $exp->send("show mac address-table\n");
   ($pos, $err, $match, $before, $after) = $exp->expect($timeout, -re => $prompt);
 
-  my @lines = split /\r?\n/, ($before // '');
+  $before //= '';
+  my $cut_off = not defined $pos;
+  if ($cut_off) {
+    info "$hostlabel $$ macsuck() [show mac address-table] did not finish, so only the rows that arrived are used";
+    $before =~ s/[^\n]*\z//; # the last line may be half a port name
+  }
+
+  my @lines = split /\r?\n/, $before;
   $exp->send("exit\n");
   $exp->hard_close();
 
@@ -482,7 +496,7 @@ sub macsuck {
   debug "$hostlabel $$ macsuck() parsed VLANs: " . join(',', sort keys %$macentries)
     if keys %$macentries;
 
-  return $macentries;
+  return (wantarray and $cut_off) ? ($macentries, 1) : $macentries;
 }
 
 1;
