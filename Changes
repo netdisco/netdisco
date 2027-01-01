@@ -28,6 +28,8 @@
     longer returns one, instead of cancelling every rediscover
   * field_protection: match rules on device properties such as os and model.
     Such a rule turned the protection off for every device
+  * discover: keep the layers of a device that did not return them, as arpnip
+    and macsuck refuse a device without layers
 
 2.123001 - 2026-12-27
 

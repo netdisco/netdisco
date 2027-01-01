@@ -4,6 +4,9 @@
 # conductor. field_protection took the missing one for a failed read and
 # cancelled every later rediscover. It also got only the address of the device,
 # so a rule on os or model matched nothing, and "!os:x" matched no device at all.
+#
+# Layers come from sysServices. When that answer was lost, discover emptied the
+# stored ones, and arpnip and macsuck then refused the device.
 
 use strict; use warnings;
 no warnings 'once';
@@ -160,7 +163,7 @@ sub run_discover_properties {
   try { MyWorker->new()->run($job) }
   catch { $job->status('error'); $job->log("error running job: $_") };
 
-  return { status => $job->status, log => $job->log, serial => $device->serial, asked => $asked,
+  return { status => $job->status, log => $job->log, serial => $device->serial, layers => $device->layers, asked => $asked,
     changed => (vars->{'device_changed'} ? 1 : 0), ports => \@ports };
 }
 
@@ -258,6 +261,48 @@ subtest 'field_protection__port_rule_on_a_device_property__matches_the_device' =
   };
   is $name_after->('!os:ios'), 'uplink', 'protected: the stored name is kept';
   isnt $name_after->('!os:arubaos') // '', 'uplink', 'not protected';
+};
+
+subtest 'layers__no_answer__keeps_the_stored_ones' => sub {
+  foreach my $case ([ 'undefined', layers => undef ], [ 'empty', layers => '' ],
+                    [ 'timeout', layers => undef, errors => { layers => 'Timeout' } ]) {
+    my ($name, %snmp) = @$case;
+    my $got = run_discover_properties(device => { layers => '00000110' }, snmp => \%snmp);
+    is $got->{status}, 'done', "$name: discover completes" or diag $got->{log};
+    is $got->{layers}, '00000110', "$name: the stored layers are kept";
+    is $got->{changed}, 0, "$name: and are not a change for the hook";
+  }
+};
+
+subtest 'layers__field_protection_off__keeps_the_stored_ones' => sub {
+  local $CONFIG->{'enable_field_protection'} = 0;
+  my $got = run_discover_properties(device => { layers => '00000110' }, snmp => { layers => undef });
+  is $got->{layers}, '00000110', 'kept';
+};
+
+subtest 'layers__answered__are_stored' => sub {
+  foreach my $new ('00000010', '00000000') {
+    my $got = run_discover_properties(device => { layers => '00000110' }, snmp => { layers => $new });
+    is $got->{layers}, $new, "$new replaces the stored ones";
+  }
+  foreach my $lost (undef, '') {
+    my $got = run_discover_properties(device => { layers => $lost }, snmp => { layers => '00000110' });
+    is $got->{layers}, '00000110', 'and layers lost before come back';
+  }
+};
+
+subtest 'layers__no_answer_and_none_stored__completes' => sub {
+  my $got = run_discover_properties(device => { layers => undef }, snmp => { layers => undef });
+  is $got->{status}, 'done', 'discover completes' or diag $got->{log};
+  ok !length($got->{layers} // ''), 'still none';
+};
+
+subtest 'layers__no_answer_and_looks_like_another_device__are_emptied' => sub {
+  foreach my $other ([ vendor => 'cisco' ], [ model => 'ap734' ], [ class => 'SNMP::Info::Layer3' ],
+                     [ mac => '00:00:00:00:00:02' ]) {
+    my $got = run_discover_properties(device => { layers => '00000110' }, snmp => { layers => undef, @$other });
+    ok !length($got->{layers} // ''), "other $$other[0]: not taken from the device before";
+  }
 };
 
 done_testing;
