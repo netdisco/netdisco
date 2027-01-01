@@ -10,8 +10,9 @@ use Test::More 0.88;
 # alone, so a pane response can say what its own address is. The browser has
 # been doing this for itself, and the granularity it settled on is not
 # uniform: a device or search tab change is a new history entry where a change
-# to that tab's options is not, a report makes an entry for every submission,
-# and an admin task makes none at all. The assertions below pin each of those.
+# to that tab's options is not, a report makes an entry for every submission
+# but the one its page makes as it opens, and an admin task makes none at all.
+# The assertions below pin each of those.
 #
 # The value is built from uri_for, which carries the tenant prefix, and the
 # request's raw QUERY_STRING, which is what the sidebar form serialized. The
@@ -53,6 +54,12 @@ sub pane_response {
     local $ENV{HTTP_X_REQUESTED_WITH} = 'XMLHttpRequest';
     local $ENV{HTTP_HX_CURRENT_URL} = $current if defined $current;
     return dancer_response(GET => $path);
+}
+
+# the request a page makes by itself as it opens, which netdisco.js marks
+sub opening_response {
+    local $ENV{HTTP_X_NETDISCO_OPENING_TAB} = 'true';
+    return pane_response(@_);
 }
 
 sub history_header {
@@ -165,6 +172,47 @@ subtest 'pane_response__report_arrived_at_from_elsewhere__pushes_the_address' =>
     is_deeply [ history_header($r) ],
       [ 'HX-Push-Url' => '/report/xthistoryprobe' ],
       'an empty query is still a page of its own when it is a different page';
+};
+
+# Back and Forward load the page afresh, and it submits its form again. An
+# entry for that submit trapped Back on the report: the address behind it only
+# ever led to a new entry.
+subtest 'opening_response__report__replaces_the_address' => sub {
+    my $url = '/report/xthistoryprobe?age_num=3&age_unit=months';
+    my %opened_at = (
+      'the bare address' => '/report/xthistoryprobe',
+      'the Reports menu' => '/report/xthistoryprobe?firstsearch=on',
+      'a link with one of the options' => '/report/xthistoryprobe?age_unit=months',
+      'its full address, as after a reload, Back or Forward' => $url,
+    );
+
+    foreach my $from (sort keys %opened_at) {
+        my $r = opening_response("/ajax/content$url",
+          "http://localhost$opened_at{$from}");
+
+        is_deeply [ history_header($r) ], [ 'HX-Replace-Url' => $url ], $from;
+    }
+
+    my $r = opening_response("/t/xt/ajax/content$url",
+      'http://localhost/t/xt/report/xthistoryprobe');
+
+    is_deeply [ history_header($r) ], [ 'HX-Replace-Url' => "/t/xt$url" ],
+      'a tenant address';
+};
+
+subtest 'opening_response__anything_else__is_decided_as_before' => sub {
+    is_deeply [ history_header(opening_response('/ajax/content/report/xthistoryprobe',
+      'http://localhost/report/xthistoryprobe?firstsearch=on')) ],
+      [ 'HX-Push-Url' => 'false' ], 'a report with no options';
+
+    is_deeply [ history_header(opening_response('/ajax/content/admin/xthistoryprobe',
+      'http://localhost/admin/xthistoryprobe')) ],
+      [ 'HX-Push-Url' => 'false' ], 'an admin task';
+
+    is_deeply [ history_header(opening_response(
+      '/ajax/content/device/xthistoryprobe?tab=xthistoryprobe',
+      'http://localhost/device?tab=ports')) ],
+      [ 'HX-Push-Url' => '/device?tab=xthistoryprobe' ], 'a device tab';
 };
 
 # "false" rather than no header at all: htmx reads the header before any

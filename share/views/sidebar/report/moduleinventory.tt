@@ -4,7 +4,7 @@
               <i id="device_clear_btn" data-btn-for="device"
                 class="nd_field-clear-icon far fa-trash-can fa-lg"></i>
               <input class="nd_side-input nd_colored-input form-control" placeholder="Device"
-                type="text" name="device" value="[% params.dns | html_entity %]"
+                type="text" name="device" value="[% params.device | html_entity %]"
                 rel="tooltip" data-bs-placement="left" data-bs-title="Device IP, DNS, Description, Name, Location, Serial, or Contact"/>
             </div>
             <div class="clearfix">

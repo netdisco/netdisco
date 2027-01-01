@@ -11,8 +11,11 @@
 
         <div class="tab-content">
           <div id="[% report.tag | html_entity %]_search" class="tab-pane active">
+            [%- # autocomplete is off because Back reloads the page, and Firefox
+                # then refills the form with the options being left, which the
+                # page would submit in place of the ones in the address %]
             <form id="[% report.tag | html_entity %]_form" class="nd_sidebar-form form-stacked"
-                method="get" action="[% uri_for('/report') | none %]"
+                method="get" action="[% uri_for('/report') | none %]" autocomplete="off"
                 hx-get="[% uri_for('/ajax/content/report/' _ report.tag) | none %]"
                 hx-target="#[% report.tag | html_entity %]_pane"
                 hx-sync="closest .nd_sidebar:replace"

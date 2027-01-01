@@ -638,6 +638,12 @@ sub pane_history_header {
       return ('HX-Push-Url' => 'false')
         if (not length $query) and $leaving and $leaving->path eq $path;
 
+      # the page submits its own form as it opens. Were that a new entry, Back
+      # would load the address before it, which submits and adds the entry
+      # again, so Back could never leave the report.
+      return ('HX-Replace-Url' => $url)
+        if request->env->{'HTTP_X_NETDISCO_OPENING_TAB'};
+
       return ('HX-Push-Url' => $url);
   }
 
