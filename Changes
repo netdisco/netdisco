@@ -46,6 +46,8 @@
     and log it
   * warn at startup about a device_auth entry for SNMPv3 with priv but no auth, as
     its traffic is not encrypted
+  * Hooks: the http hook does not follow a redirect; the hook job fails and its log
+    names the new location
 
 2.123001 - 2026-12-27
 
