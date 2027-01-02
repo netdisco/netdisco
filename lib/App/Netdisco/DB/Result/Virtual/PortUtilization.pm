@@ -36,8 +36,8 @@ __PACKAGE__->result_source_instance->view_definition(<<ENDSQL
    LEFT JOIN device_port dp
      ON d.ip = dp.ip
    LEFT JOIN
-     ( SELECT DISTINCT ON (switch, port) * FROM node
-         ORDER BY switch, port, time_last desc ) AS last_node
+     ( SELECT switch, port, max(time_last) AS time_last FROM node
+         GROUP BY switch, port ) AS last_node
      ON dp.port = last_node.port AND dp.ip = last_node.switch
    GROUP BY d.dns, d.ip
    ORDER BY d.dns, d.ip
