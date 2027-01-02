@@ -42,6 +42,8 @@
   * recognize Cisco C9120 and C9136 access points by their CDP platform
   * discover: queue_neighbors: false also stops a discover::nexthopneighbors job
     from queuing routing peers
+  * RANCID export: leave out a device whose name is not a host name or address,
+    and log it
 
 2.123001 - 2026-12-27
 
