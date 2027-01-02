@@ -40,6 +40,8 @@
   * #1918 statistics: count a wireless access point once, however many ports
     it is seen on
   * recognize Cisco C9120 and C9136 access points by their CDP platform
+  * discover: queue_neighbors: false also stops a discover::nexthopneighbors job
+    from queuing routing peers
 
 2.123001 - 2026-12-27
 
