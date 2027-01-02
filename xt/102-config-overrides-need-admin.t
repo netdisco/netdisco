@@ -10,6 +10,10 @@ no warnings 'once'; # the glob overrides below are single-use by design
 # /ajax/portcontrol refuses an admin's too, because the port name and value
 # it is sent may be text that a device reported.
 #
+# A port name, location or contact is text for the device. Except from the
+# device pages, one such as "Studio=A" was read as an override of a setting
+# called Studio, which left no text, so the field on the device was emptied.
+#
 # Only the DB edges are faked: the user, its roles, the device role check,
 # the port log row and the queue insert. The routes, the role checks and the
 # parser are the real ones.
@@ -293,5 +297,48 @@ foreach my $kind (sort keys %unsafe_port) {
 $res = queue_jobs(qq{[{"action":"discover","device":"192.0.2.1","extra":"snmptimeout=1"}]});
 is $res->status, 200, 'queue_jobs__api_admin_sends_override__is_accepted';
 is scalar @queued, 1, 'queue_jobs__api_admin_sends_override__queues_the_job';
+
+# the text that the backend would write to the device for the queued job
+sub written_text {
+  my $job = App::Netdisco::Backend::Job->new({ job => 1, userip => '192.0.2.9',
+    action => $queued[0]->{action}, port => $queued[0]->{port},
+    subaction => $queued[0]->{extra} });
+  $job->apply_config_overrides;
+  return $job->subaction;
+}
+
+*App::Netdisco::Util::ManagedConfig::_refresh = sub { return };
+*App::Netdisco::Web::AdminTask::schema    = sub { return FakeSchema->new };
+*App::Netdisco::Web::AdminTask::jq_insert = sub { push @queued, @{$_[0]}; return 1 };
+
+foreach my $action (qw/portname location contact/) {
+  my $send = sub { queue_jobs(JSON::PP->new->utf8->encode([{ action => $action,
+    device => '192.0.2.1', port => 'Gi1/0/1', extra => $_[0] }])) };
+
+  foreach my $text ('Studio=A', 'Floor=2,Rack=B', "Caf\x{e9}=1") {
+    $send->($text);
+    is written_text(), $text, encode_utf8("queue_jobs__${action}_is_${text}__writes_the_text");
+  }
+  is setting('Studio'), undef, "queue_jobs__${action}_is_pairs__sets_no_configuration";
+
+  my $before = setting('snmptimeout');
+  $send->('value=core,snmptimeout=4321');
+  is written_text(), 'core', "queue_jobs__${action}_has_override__writes_the_value";
+  is setting('snmptimeout'), 4321, "queue_jobs__${action}_has_override__applies_it";
+  set snmptimeout => $before;
+
+  is $send->('get_credentials=x')->status, 403,
+    "queue_jobs__${action}_names_refused_setting__is_refused";
+}
+
+{
+  set trust_x_remote_user => 1;
+  @roles = ('admin');
+  local $ENV{HTTP_X_REQUESTED_WITH} = 'XMLHttpRequest';
+  fresh_request(POST => '/ajax/control/admin/location', {
+    headers => [ 'X-REMOTE_USER' => 'someone' ],
+    params  => { device => '192.0.2.1', extra => 'Studio=A' } });
+  is written_text(), 'Studio=A', 'admin_task__location_is_pairs__writes_the_text';
+}
 
 done_testing;

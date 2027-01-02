@@ -11,11 +11,15 @@ our @EXPORT = ();
 our @EXPORT_OK = qw/
   parse_params_to_config
   split_params_to_config
+  keep_device_text
   snmp_charset_maps
   read_false_words_as_false
   dns_timeouts
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
+
+# k=v,k=v
+my $PAIRS = qr/^(?:(?:[^=,]+)=(?:[^=,]+))(?:,(?:[^=,]+)=(?:[^=,]+))*$/;
 
 =head1 CONFIGURATION OVERRIDE
 
@@ -169,7 +173,7 @@ sub split_params_to_config {
 
   # if a lengthy string, it could be k=v config
   if (ref $value eq q{}) {
-      if ($value =~ m/^(?:(?:[^=,]+)=(?:[^=,]+))(?:,(?:[^=,]+)=(?:[^=,]+))*$/) {
+      if ($value =~ $PAIRS) {
           $value = parse_config_string_to_dict($value);
 
       }
@@ -203,6 +207,32 @@ sub split_params_to_config {
 
   return ($actual_value,
     ((ref $overrides eq ref {} and scalar keys %$overrides) ? $overrides : undef));
+}
+
+=head1 keep_device_text( $action, $extra )
+
+Returns C<$extra> as C<parse_params_to_config> should read it for C<$action>.
+The extra of a C<portname>, C<location> or C<contact> job is text for the
+device, but text such as C<Studio=A> reads as a configuration override, which
+left no text and emptied the field on the device. For those actions, pairs
+which hold no C<value> are returned as an explicit value, which carries no
+overrides. All else is returned unchanged, including JSON and
+C<value=text,snmptimeout=1>.
+
+=cut
+
+sub keep_device_text {
+  my ($action, $extra) = @_;
+  return $extra unless $action and $action =~ m/^(?:portname|location|contact)$/;
+  return $extra if not defined $extra or ref $extra;
+
+  my $json = try { from_json($extra) };
+  my $text = (defined $json ? $json : $extra);
+  return $extra if ref $text or $text !~ $PAIRS
+    or defined ((split_params_to_config($text))[0]);
+
+  # ASCII, because split_params_to_config reads JSON as UTF-8 bytes
+  return to_json({ value => $text }, { ascii => 1 });
 }
 
 sub parse_config_string_to_dict {

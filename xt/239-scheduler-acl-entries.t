@@ -84,6 +84,15 @@ SKIP: {
     'schedulerAcl__entry_without_acl__unchanged';
 }
 
+# a location is text for the device, not an override of a setting Studio
+{
+  my ($spec) = App::Netdisco::Backend::Role::Scheduler::job_specs('location',
+    { device => '192.0.2.1', extra => 'Studio=A' });
+  my $location = App::Netdisco::Backend::Job->new({ job => 0, %$spec });
+  $location->apply_config_overrides;
+  is $location->subaction, 'Studio=A', 'scheduler__location_is_pairs__keeps_the_text';
+}
+
 # the scheduler job as the poller runs it
 my $subaction = $coder->encode($carried);
 my $job = App::Netdisco::Backend::Job->new({
