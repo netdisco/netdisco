@@ -17,7 +17,7 @@ register_report(
 get '/ajax/content/report/inventorybymodelbyos' => require_login sub {
     my @results = schema(vars->{'tenant'})->resultset('Device')->search(undef, {
       columns => [qw/vendor model os os_ver/],
-      select => [ { count => 'os_ver' } ],
+      select => [ { count => 'ip' } ],
       as => [qw/ os_ver_count /],
       group_by => [qw/ vendor model os os_ver /],
       order_by => ['vendor', 'model', { -desc => 'count' }, 'os_ver'],
