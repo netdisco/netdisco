@@ -343,14 +343,15 @@ field without it.
 
 sub custom_field_setting_check {
   my ($action, $device, $portname) = @_;
+  my $is_port = length($portname // ''); # a port can be named 0
   my ($config) = grep {$_->{name} and ('cf_'. $_->{name}) eq $action}
-    @{ setting('custom_fields')->{$portname ? 'device_port' : 'device'} || [] };
+    @{ setting('custom_fields')->{$is_port ? 'device_port' : 'device'} || [] };
   return true unless $config;
 
   return false if $config->{snmp_object};
   return true unless $config->{no} or $config->{only};
 
-  my $thing = ($portname ? scalar get_port($device, $portname)
+  my $thing = ($is_port ? scalar get_port($device, $portname)
                          : get_device($device));
   return (($thing and permitted_by_acl($thing, $config)) ? true : false);
 }

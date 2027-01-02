@@ -159,7 +159,7 @@ ajax '/ajax/data/devices/typeahead' => require_login sub {
 
 ajax '/ajax/data/port/typeahead' => require_login sub {
     my $dev  = param('dev1')  || param('dev2');
-    my $port = param('port1') || param('port2');
+    my $port = length(param('port1') // '') ? param('port1') : param('port2'); # can be named 0
     send_error('Missing device', 400) unless $dev;
 
     my $device = schema(vars->{'tenant'})->resultset('Device')
@@ -168,7 +168,7 @@ ajax '/ajax/data/port/typeahead' => require_login sub {
 
     my $set = $device->ports({},{order_by => 'port'});
     $set = $set->search({port => { -ilike => "\%$port\%" }})
-      if $port;
+      if length($port // '');
 
     my $results = [
       map  {{ label => (sprintf "%s (%s)", $_->port, ($_->name || '')), value => $_->port }}

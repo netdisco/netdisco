@@ -415,7 +415,7 @@ sub _port_rows {
 
     # refine by ports if requested
     my $f = param('f');
-    if ($f) {
+    if (length($f // '')) { # a port can be named 0
         if (($prefer eq 'vlan') or (not $prefer and $f =~ m/^\d+$/)) {
             return unless $f =~ m/^\d+$/;
         }
@@ -677,11 +677,11 @@ sub _port_rows {
         my %to_hide  = ();
 
         map { push @{ $port_map->{$_->port} }, $_ }
-             grep { $_->port }
+             grep { length($_->port // '') }
              @results;
 
         map { push @{ $port_map->{$_->port} }, $_ }
-            grep { $_->port }
+            grep { length($_->port // '') }
             $device->device_ips()->all;
 
         foreach my $map (@{ setting('hide_deviceports')}) {
@@ -839,7 +839,8 @@ get '/ajax/content/device/ports' => require_login sub {
 get '/ajax/content/device/port/nodes' => require_login sub {
     my $device = schema(vars->{'tenant'})->resultset('Device')
       ->search_for_device(param('q')) or send_error('Bad device', 400);
-    my $port = param('port') or send_error('Bad port', 400);
+    my $port = param('port');
+    send_error('Bad port', 400) unless length($port // '');
     my $row = $device->ports->find({ port => $port })
       or send_error('Bad port', 400);
 

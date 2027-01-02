@@ -67,7 +67,7 @@ sub delete_link {
   return dancer_response(POST => '/ajax/control/admin/topology/del', {
     headers => [ 'X-REMOTE_USER' => 'someone' ],
     params  => { dev1 => '192.0.2.1', port1 => 'Gi1/1',
-                 dev2 => '192.0.2.2', port2 => 'Gi1/2' },
+                 dev2 => '192.0.2.2', port2 => 'Gi1/2', @_ },
   });
 }
 
@@ -85,6 +85,10 @@ is $res->status, 200, 'topology_del__a_manual_link_matched__answers';
 is_deeply [ map { [ $_->[0], $_->[1], $_->[2]->{is_uplink} ] } @updated ],
           [ [ '192.0.2.1', 'Gi1/1', \'false' ], [ '192.0.2.2', 'Gi1/2', \'false' ] ],
   'topology_del__a_manual_link_matched__resets_both_of_its_ports';
+
+is delete_link(port1 => '0', port2 => '0')->status, 200, 'topology_del__ports_called_0__answers';
+is_deeply [ map { $_->[1] } @updated ], [ '0', '0' ], 'topology_del__ports_called_0__resets_both';
+is delete_link($_ => '')->status, 400, "topology_del__no_${_}__is_refused" for qw/port1 port2/;
 
 # without the admin role, is_uplink is left for discover to decide
 {

@@ -36,7 +36,7 @@ sub add_job {
     my $happy = jq_insert([map {{
       action => $action,
       ($_     ? (device => ($action eq 'pingsweep' ? $_ : $_->addr)) : ()),
-      ($port  ? (port   => $port)    : ()),
+      (length($port // '') ? (port => $port) : ()), # a port can be named 0
       ($extra ? (extra  => $extra)   : ()),
       username => session('logged_in_user'),
       userip => job_client_address(),

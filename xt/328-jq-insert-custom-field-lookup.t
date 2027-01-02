@@ -96,6 +96,11 @@ foreach my $shape (sort keys %shapes) {
   };
 }
 
+subtest 'jqInsert__port_called_0__writes_to_the_port' => sub {
+  my (undef, @calls) = lookup(device => '192.0.2.1', port => '0');
+  is_deeply \@calls, [[ 'DevicePort', { port => '0', ip => '192.0.2.1' } ]], 'not to the device';
+};
+
 %resolves_to = ('192.0.2.9' => ['192.0.2.1', 1], '192.0.2.77' => ['192.0.2.77', 0]);
 
 subtest 'jqInsert__device_is_address_listed_by_another_device__writes_to_the_device_checked' => sub {
