@@ -29,8 +29,11 @@
   <link rel="stylesheet" href="[% uri_base | none %]/theme.css?v=[% settings._web_theme.mtime | uri %]"/>
   [%- END %]
 
+  [% IF session.logged_in_user %][%# a plugin's files need a login: without one the browser is sent the login
+      page in their place, and reports an error for each %]
   [% FOREACH add_css IN settings._additional_css %]
   <link rel="stylesheet" href="[% uri_base | none %]/plugin/[% add_css | none %]/[% add_css | none %].css?v=[% asset_version | none %]"/>
+  [% END %]
   [% END %]
 </head>
 
@@ -230,8 +233,10 @@
 <script type="text/javascript" src="[% uri_base | none %]/javascripts/netdisco-deferred-nodes.js?v=[% asset_version | none %]"></script>
 <script type="text/javascript" src="[% uri_base | none %]/javascripts/netdisco-portcontrol.js?v=[% asset_version | none %]"></script>
 
+[% IF session.logged_in_user %]
 [% FOREACH add_js IN settings._additional_javascript %]
 <script type="text/javascript" src="[% uri_base | none %]/plugin/[% add_js | none %]/[% add_js | none %].js?v=[% asset_version | none %]"></script>
+[% END %]
 [% END %]
 
 </body>
