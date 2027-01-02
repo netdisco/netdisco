@@ -111,6 +111,23 @@ sub search { $_[0] }
 sub delete { push @main::topology_delete_depths, $main::txn_depth; 0 }
 sub next { shift @{ $_[0]{links} } }
 
+package FakeDeviceRS;
+# the devices in @main::known_names, matched as PostgreSQL's = and ILIKE do
+sub search {
+  my ($self, $cond) = @_;
+  my $name = $cond->{name} // return bless [], ref $self;
+  my @like = ref $name ? (map { ref $_ ? @$_ : $_ } $name->{-ilike}) : ();
+  s/(\\.)|(%)|(_)|(.)/$1 ? quotemeta substr($1, 1) : $2 ? '.*' : $3 ? '.' : quotemeta $4/ge for @like;
+  my $re = join '|', map { "(?:$_)" } @like;
+  return bless [ grep { ref $name ? $_->{name} =~ m/^(?:$re)$/i : $_->{name} eq $name }
+    map {{ name => $main::known_names[$_], ip => "192.0.2.10$_" }} 0 .. $#main::known_names ], ref $self;
+}
+sub search_rs { shift->search(@_) }
+sub count { scalar @{ $_[0] } }
+sub all { map { bless {%$_}, 'FakePeer' } @{ $_[0] } }
+sub first { ($_[0]->all)[0] }
+sub single { shift->search(@_)->first }
+
 package FakeLink;
 sub dev1 { $_[0]{dev1} } sub port1 { $_[0]{port1} }
 sub dev2 { $_[0]{dev2} } sub port2 { $_[0]{port2} }
@@ -143,12 +160,13 @@ sub resultset {
   return bless({}, 'FakeDevicePortRS') if $name eq 'DevicePort';
   return bless({ links => [ map { bless {%$_}, 'FakeLink' } @main::links ] }, 'FakeTopologyRS')
     if $name eq 'Topology';
+  return bless([], 'FakeDeviceRS') if $name eq 'Device';
   die "unexpected resultset $name";
 }
 
 package main;
 
-our (@row_updates, @port_updates, @links, @warnings, @port_rows,
+our (@row_updates, @port_updates, @links, @warnings, @port_rows, @known_names,
   @update_depths, @topology_delete_depths);
 our $txn_depth = 0;
 
@@ -563,6 +581,37 @@ subtest 'neighbors__two_manual_links__each_its_own_transaction' => sub {
   is $resets[0]{depth}, 0, 'the reset runs on its own';
   is_deeply $resets[0]{bind}, ['192.0.2.1', 'Gi1/2', 'Gi1/3'], 'both own ports are excluded';
 };
+
+# a neighbor with no usable address is looked up by name. a wrong match makes
+# the port an uplink, and macsuck then stores none of the hosts behind it
+foreach my $case (
+  ['cam1',          ['cam10', 'cam1-ptz'],                  undef, 'a longer name'],
+  ['studio',        ['studio-sw-01'],                       undef, 'a name that only starts the same'],
+  ['edge_sw1',      ['edge-sw1'],                           undef, 'an underscore is no wildcard'],
+  ['10.1.2.3',      ['10.9.9.9'],                           undef, 'an IP address is not cut at its first dot'],
+  ['10.1.2.3.example.com', ['10.9.9.9'],                    undef, 'nor is one with a domain'],
+  ['10.1.2.3-sw1',  ['10.9.9.9'],                           undef, 'nor one with more in its label'],
+  ['10.1.2.3',      ['10.1.2.30.example.com', '10.1.2.3.example.com'], '192.0.2.101', 'that IP address with a domain'],
+  ['sw1',           ['sw1.a.example.com', 'sw1.b.example.com'], undef, 'two devices share the short name'],
+  ['sw1',           ['SW1', 'Sw1'],                         undef, 'two devices share the whole name'],
+  ['sw1',           ['Sw1.example.com', 'SW1'],             '192.0.2.101', 'the whole name before the short name'],
+  ['cam1',          ['cam10.example.com', 'CAM1.example.com'], '192.0.2.101', 'the short name of one device'],
+  ['edge_sw1',      ['edge_sw1.example.com'],               '192.0.2.100', 'the same with an underscore'],
+  ['sw1.example.com', ['sw10', 'sw1'],                      '192.0.2.101', 'a device with a short name'],
+) {
+  my ($id, $names, $ip, $why) = @$case;
+  subtest "neighbors__no_address_named_${id}__$why" => sub {
+    my @debug;
+    no warnings 'redefine';
+    local *App::Netdisco::Worker::Plugin::Discover::Neighbors::debug = sub { push @debug, @_ };
+    local @known_names = @$names;
+    run_neighbors(snmp => { c_ip => { '1.1' => '0.0.0.0' }, c_id => { '1.1' => $id } });
+    is +(last_write_to('Gi1/1') || [])->[2]{remote_ip}, $ip,
+      $ip ? 'linked to that device' : 'not linked';
+    is scalar(grep { /multiple devices claim to be \Q$id\E / } @debug), ($why =~ m/^two/ ? 1 : 0),
+      'logged only when two devices match';
+  };
+}
 
 subtest 'neighbors__neighbor_left__cached_row_cleared_too' => sub {
   run_neighbors(port_cols => { 'Gi1/2' => { remote_ip => '192.0.2.99', remote_port => 'Gi0/2',

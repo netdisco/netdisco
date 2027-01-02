@@ -286,9 +286,21 @@ sub store_neighbors {
                   }
               }
 
+              # the whole name in any letter case, then its first label, or all
+              # of an IP address. no wildcards, or "cam1" finds "cam10"
               if (!defined $neigh) {
-                  (my $shortid = $remote_id) =~ s/\..*//;
-                  $neigh = $devices->single({name => { -ilike => "${shortid}%" }});
+                  (my $name = $remote_id) =~ s/([\\%_])/\\$1/g;
+                  (my $shortid = $name) =~ s/^((?:\d+\.){3}\d[^.]*|[^.]*)(?:\..*)?$/$1/;
+                  foreach my $like ([$name], [$shortid, "${shortid}.%"]) {
+                      my @named = $devices->search({name => { -ilike => $like }})->all;
+                      if (scalar @named > 1) {
+                          debug sprintf ' [%s] neigh - multiple devices claim to be %s (port %s) - skipping',
+                            $device->ip, $remote_id, $port;
+                          next NEIGHBOR;
+                      }
+                      $neigh = $named[0];
+                      last if $neigh;
+                  }
               }
 
               if ($neigh) {
