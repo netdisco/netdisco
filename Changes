@@ -39,6 +39,7 @@
   * #1934 open the right port from a link when the port is only a number
   * #1918 statistics: count a wireless access point once, however many ports
     it is seen on
+  * recognize Cisco C9120 and C9136 access points by their CDP platform
 
 2.123001 - 2026-12-27
 
