@@ -11,7 +11,7 @@ use POSIX qw/strftime/;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::DNS 'ipv4_from_hostname';
-use App::Netdisco::Util::Web 'sql_match';
+use App::Netdisco::Util::Web qw/sql_match request_is_api_search/;
 
 register_search_tab({
     tag => 'node',
@@ -19,7 +19,7 @@ register_search_tab({
     api_endpoint => 1,
     api_parameters => [
       q => {
-        description => 'MAC Address or IP Address or Hostname (without Domain Suffix) of a Node (supports SQL or "*" wildcards)',
+        description => 'MAC Address or IP Address or Hostname (without Domain Suffix) of a Node (supports SQL or "*" wildcards). Refused if it has more than 10,000 matches of one kind.',
         required => 1,
       },
       partial => {
@@ -79,6 +79,39 @@ get '/ajax/content/search/node' => require_login sub {
     }
     return _search_node();
 };
+
+# The page runs up to eight more queries for each match it draws, so it takes
+# only this many of each kind, and says so.
+my $PAGE_ROWS = 1000;
+
+# The API used to draw the page too, and failed where the template stops looping
+# (WHILE_MAX in Web.pm). Its limit is the same, so that one answer cannot take
+# all the memory of the web server.
+my $API_ROWS = 10_000;
+
+# answers with the result sets found, by the names the template has for them
+sub _show {
+    my ($view, $found, $tokens) = @_;
+    my %sets = map {( $_ => $found->{$_} )} grep { $found->{$_} } keys %$found;
+
+    # the API has no use for the page
+    if (request_is_api_search) {
+        my %rows = map {( $_ => [ $sets{$_}->search_rs(undef, { rows => $API_ROWS + 1 })->hri->all ] )} keys %sets;
+        send_error("More than $API_ROWS matches, search for something narrower", 400)
+          if grep { scalar @$_ > $API_ROWS } values %rows;
+        return to_json(\%rows);
+    }
+
+    my $notice = '';
+    foreach my $set (values %sets) {
+        my @rows = $set->search_rs(undef, { rows => $PAGE_ROWS + 1 })->all;
+        $notice = qq{<div class="alert alert-info">Showing the first $PAGE_ROWS of each kind of match,}
+          . ' so some details may be missing. Search for something narrower to see the rest.</div>'
+          if scalar @rows > $PAGE_ROWS;
+        $set->set_cache([ splice @rows, 0, $PAGE_ROWS ]);
+    }
+    return $notice . template $view, { %sets, %$tokens }, { layout => 'noop' };
+}
 
 sub _search_node {
     my $node = param('q');
@@ -203,26 +236,26 @@ sub _search_node {
         my $ports = param('deviceports')
           ? $rs_dp->search({ -and => [@where_mac] }, { order_by => { '-desc' => 'creation' }}) : undef;
 
-        return template 'ajax/search/node_by_mac.tt', {
+        return _show('ajax/search/node_by_mac.tt', {
           ips       => $ips,
           sightings => $sightings,
           ports     => $ports,
           wireless  => $wireless,
           netbios   => $netbios,
-        }, { layout => 'noop' };
+        }, {});
     }
     else {
         my $ports = param('deviceports')
           ? $rs_dp->search({ -and => [@where_mac, @porttimes] }, { order_by => { '-desc' => 'creation' }}) : undef;
 
         if (defined $ports and $ports->has_rows) {
-            return template 'ajax/search/node_by_mac.tt', {
+            return _show('ajax/search/node_by_mac.tt', {
               ips       => $ips,
               sightings => $sightings,
               ports     => $ports,
               wireless  => $wireless,
               netbios   => $netbios,
-            }, { layout => 'noop' };
+            }, {});
         }
     }
 
@@ -280,10 +313,8 @@ sub _search_node {
     return unless $set and ($have_rows or $set->has_rows);
     $set = $set->search_rs({}, { order_by => 'me.mac' });
 
-    return template 'ajax/search/node_by_ip.tt', {
-      macs => $set,
-      archive_filter => {@active},
-    }, { layout => 'noop' };
+    return _show('ajax/search/node_by_ip.tt', { macs => $set },
+      { archive_filter => {@active} });
 }
 
 true;

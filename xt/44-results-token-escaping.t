@@ -11,9 +11,10 @@ use warnings;
 #
 # The API serializer in Web.pm picks its branch on `exists $tokens->{results}`.
 # With the key it emits `to_json $tokens->{results}`; without it, it walks the
-# ResultSets and serializes the whole token hash. /api/v1/search/node forwards
-# to a handler that passes no `results` token at all, so it has always needed
-# the second branch.
+# ResultSets and serializes the whole token hash. /api/v1/search/node forwarded
+# to a handler that passes no `results` token at all, so it needed the second
+# branch. It now answers the API without a template, but a plugin from outside
+# Netdisco can still need that branch.
 #
 # 4fb07cc8 assigned to $tokens->{results} unconditionally. Assignment
 # autovivifies, so every render gained the key, the serializer took the first

@@ -553,11 +553,11 @@ hook 'after_template_render' => sub { _set_auto_filter('html_entity') };
 
 # support for report api which is basic table result in json
 #
-# The branch is chosen on the presence of the token, not its value. Node search
-# is the only handler that renders without a `results` token, and the second
-# branch exists for it. Creating the key here or in any earlier hook silently
-# moves it onto the first branch and empties the response: #732 in 2020, #1649
-# in 2026.
+# The branch is chosen on the presence of the token, not its value. The second
+# branch was written for node search, which now answers the API itself. It
+# stays for other plugins that render without a `results` token. Creating the
+# key here or in any earlier hook silently moves them onto the first branch and
+# empties the response, as it did for node search: #732 in 2020, #1649 in 2026.
 hook before_layout_render => sub {
   my ($tokens, $html_ref) = @_;
   return unless request_is_api_report or request_is_api_search;
