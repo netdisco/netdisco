@@ -348,11 +348,21 @@ document.addEventListener('click', function (event) {
 });
 document.addEventListener('click', function (event) {
   if (!(event.target instanceof Element)) return;
-  var copy = event.target.closest('#nd_token-copy');
-  if (!copy) return;
-  var tokenValue = document.getElementById('nd_token-value');
-  if (tokenValue instanceof HTMLInputElement) navigator.clipboard.writeText(tokenValue.value);
-  copy.innerHTML = '<i class="fas fa-check"></i> Copied';
+  const copy = event.target.closest('#nd_token-copy');
+  if (!(copy instanceof HTMLElement)) return;
+  const tokenValue = document.getElementById('nd_token-value');
+  if (!(tokenValue instanceof HTMLInputElement)) return;
+  var copied = function () { copy.innerHTML = '<i class="fas fa-check"></i> Copied' };
+  var copySelected = function () {
+    tokenValue.focus();
+    tokenValue.select();
+    if (document.execCommand('copy')) { copied(); copy.focus(); }
+    else ndToast.error('Could not copy the token. It is selected, so copy it by hand.');
+  };
+  // browsers give a page navigator.clipboard only over HTTPS or on localhost,
+  // and may still refuse it, so the older command is the way round both
+  if (navigator.clipboard) navigator.clipboard.writeText(tokenValue.value).then(copied, copySelected);
+  else copySelected();
 });
 
 // admin users: the key icon requests a fresh permanent token for a

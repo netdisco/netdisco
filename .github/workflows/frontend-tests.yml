@@ -436,6 +436,9 @@ jobs:
       - name: A held token ACL stays posted, and a refused save says why
         run: node --test xt/js/admin-token-acl.test.js
 
+      - name: The token dialog's Copy button copies, or says it could not
+        run: node --test xt/js/admin-token-copy.test.js
+
   swagger-spec-url:
     name: the Swagger UI page's spec URL guard
     runs-on: ubuntu-latest
