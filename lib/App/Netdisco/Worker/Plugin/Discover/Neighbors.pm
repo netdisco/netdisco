@@ -17,7 +17,8 @@ use App::Netdisco::Util::SNMP qw/walk_mark incomplete_walks_for incomplete_walk_
   incomplete_walk_level/;
 use Try::Tiny;
 
-my @neighbor_walks = qw/has_topo c_if c_port c_id c_ip c_platform c_cap lldp_ipv6 interfaces/;
+my @neighbor_walks = qw/has_topo c_if c_port c_id c_ip c_platform c_cap lldp_ipv6
+  lldp_rem_sysname lldp_v2_rem_sysname interfaces/;
 
 =head2 discover_new_neighbors( )
 
@@ -172,6 +173,10 @@ sub store_neighbors {
   # remove keys with undef values, as c_ip does
   delete @c_ipv6{ grep { not defined $c_ipv6{$_} } keys %c_ipv6 };
 
+  my $by_return_link = neighbors_by_return_link($device, $snmp, $device_ports,
+    { interfaces => $interfaces, c_if => $c_if, c_port => $c_port, c_id => $c_id },
+    grep { not defined $c_ip->{$_} and not defined $c_ipv6{$_} } sort keys %{ $c_if || {} });
+
   # neighbors found by a cut-short walk are still written, but a port missing
   # from it may only have been missed, so nothing is cleared
   push @$incomplete, incomplete_walks_for($device, $snmp, $walk_mark, @neighbor_walks);
@@ -179,12 +184,13 @@ sub store_neighbors {
   # allow fallback from v6 to try v4
   my %success_with_index = ();
 
-  # includes an entry with no address, which the loop below never sees
+  # includes an entry with no address, which the loop below may never see
   my %has_entry = map {($interfaces->{$_} => 1)}
     grep { defined $_ and defined $interfaces->{$_} } values %{ $c_if || {} };
 
   NEIGHBOR: foreach my $pair ((sort { $a->key cmp $b->key } pairs %c_ipv6),
-                              (sort { $a->key cmp $b->key } pairs %$c_ip)) {
+                              (sort { $a->key cmp $b->key } pairs %$c_ip),
+                              (sort { $a->key cmp $b->key } pairs %$by_return_link)) {
 
       my ($entry, $c_ip_entry) = (@$pair);
       next unless defined $entry and defined $c_ip_entry;
@@ -423,6 +429,90 @@ sub store_neighbors {
 
   clear_neighbor_columns($device, [keys %written]) if not scalar @$incomplete;
   return @to_discover;
+}
+
+=head2 neighbors_by_return_link( $device, $snmp, \%device_ports, \%tables, @entries )
+
+Returns a hash reference of neighbor entry to device IP, for those of
+C<@entries> (neighbors that gave no address) which are a known device.
+C<\%tables> has what SNMP::Info gave for the methods it names. SNMP::Info has
+no C<c_ip> for a neighbor with no management address and a chassis ID that is
+not a MAC address.
+
+A name does not identify a device, as two can share one, and a new switch has
+the same name as any other of its model. So the device must have the same cable
+on record from its own end: its port that the neighbor named must have this
+device as neighbor, on the port the entry was heard on and on no other. It
+must also have the neighbor's system name, or its chassis ID when it gave no
+name. An entry is left out when that fits no device or more than one, or when
+its port has another neighbor.
+
+=cut
+
+sub neighbors_by_return_link {
+  my ($device, $snmp, $device_ports, $tables, @entries) = @_;
+  return {} unless scalar @entries;
+
+  my ($interfaces, $c_if, $c_port, $c_id)
+    = map { $tables->{$_} || {} } qw/interfaces c_if c_port c_id/;
+  my $has_lldp = ($snmp->can('hasLLDP') and $snmp->hasLLDP);
+  my $sysname = ($has_lldp and $snmp->lldp_rem_sysname) || {};
+  # a device with its neighbors in LLDP-V2-MIB has their names there too
+  $sysname = ($has_lldp and $snmp->lldp_v2_rem_sysname) || {} if not scalar keys %$sysname;
+
+  my $port_of = sub { $interfaces->{ $c_if->{$_[0]} // '' } // '' };
+  my $name_of = sub { (grep { defined and length } $sysname->{$_[0]}, $c_id->{$_[0]})[0] };
+
+  my %no_address = map {($_ => 1)} @entries;
+  my %has_other  = map {($port_of->($_) => 1)} grep { not $no_address{$_} } keys %$c_if;
+
+  @entries = grep {
+    my $portrow = $device_ports->{ $port_of->($_) };
+    $portrow and not $portrow->manual_topo and not $has_other{ $portrow->port }
+      and defined $c_port->{$_} and defined $name_of->($_);
+  } @entries or return {};
+
+  my @links = schema('netdisco')->resultset('DevicePort')->search({
+    'me.ip' => { '!=' => $device->ip },
+    'me.remote_ip' => { -in => [ $device->ip, $device->device_ips->get_column('alias')->all ] },
+    'me.remote_port' => { '!=' => undef },
+  }, { prefetch => 'device' })->all;
+
+  my (%entries_on, %known_on);
+  foreach my $entry (@entries) {
+      my $port = $port_of->($entry);
+      my $name = decode_snmp_text($name_of->($entry), $device, "neighbor $port name");
+
+      foreach my $link (@links) {
+          next unless lc($link->device->name // '') eq lc $name
+            and is_port_name($link, $c_port->{$entry})
+            and is_port_name($device_ports->{$port}, $link->remote_port)
+            # an address that two devices have belongs to one of them
+            and get_device($link->remote_ip)->ip eq $device->ip;
+
+          $known_on{$port}->{ $link->ip } = 1;
+          # a description that several ports share names none of them, but its
+          # device may still be the one here
+          $entries_on{$port}->{$entry} = $link->ip
+            if 1 == grep { is_port_name($_, $link->remote_port) } values %$device_ports;
+      }
+
+      debug sprintf ' [%s] neigh - %s on port %s gave no address: %s known devices have the other end of that link',
+        $device->ip, $name, $port, scalar keys %{ $known_on{$port} || {} };
+  }
+
+  # two devices that fit one port leave it without a neighbor
+  delete @entries_on{ grep { 1 < scalar keys %{ $known_on{$_} } } keys %known_on };
+  return { map {( %$_ )} values %entries_on };
+}
+
+# whether a neighbor's name for a port is this port's, as store_neighbors
+# stores it
+sub is_port_name {
+  my ($row, $text) = @_;
+  my ($wanted, @names) = map { lc(($_ // '') =~ s/[^\d\s\/\.,"()\w:-]+//gr) }
+    $text, $row->port, $row->descr;
+  return (length $wanted and scalar grep { $_ eq $wanted } @names);
 }
 
 =head2 clear_neighbor_columns( $device, \@keep_ports, %opt )

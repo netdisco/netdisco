@@ -64,6 +64,9 @@ sub AUTOLOAD {
 package FakePortRow;
 sub new { my ($class, %cols) = @_; return bless { manual_topo => 0, %cols }, $class; }
 sub port { $_[0]{port} }
+sub descr { $_[0]{descr} }
+sub ip { $_[0]{owner} }
+sub device { $_[0]{device} }
 sub manual_topo { $_[0]{manual_topo} }
 sub slave_of { $_[0]{slave_of} }
 sub is_master { $_[0]{is_master} }
@@ -99,12 +102,23 @@ sub single {
   my ($self, $cond) = @_;
   return (grep { $_->{owner} eq $cond->{ip} and $_->port eq $cond->{port} } @main::port_rows)[0];
 }
+# the ports of other devices that have one of these addresses as neighbor
+sub all {
+  my $where = $_[0]{where};
+  my %is_in = map {($_ => 1)} @{ $where->{'me.remote_ip'}{-in} };
+  return grep { $_->ip ne $where->{'me.ip'}{'!='} and defined $_->remote_port
+    and $is_in{ $_->remote_ip // '' } } @main::port_rows;
+}
 sub update {
   my ($self, $set) = @_;
   my ($sql, @bind) = DBIx::Class::SQLMaker->new->update('device_port', $set, $self->{where});
   push @main::port_updates, { sql => $sql, bind => [@bind], set => $set, depth => $main::txn_depth };
   return 0;
 }
+
+package FakeAliases;
+sub get_column { $_[0] }
+sub all { @{ $_[0]{aliases} } }
 
 package FakeTopologyRS;
 sub search { $_[0] }
@@ -117,6 +131,7 @@ sub dev2 { $_[0]{dev2} } sub port2 { $_[0]{port2} }
 
 package FakePeer;
 sub ip { $_[0]{ip} }
+sub name { $_[0]{name} }
 sub in_storage { 1 }
 sub ports { $_[0]{ports} }
 
@@ -189,7 +204,11 @@ sub run_neighbors {
   my $peer = bless { ip => '192.0.2.20', ports => FakePorts->new(
     map { FakePortRow->new(owner => '192.0.2.20', port => $_, %{ $args{peer_cols}{$_} || {} }) }
       @{ $args{peer_ports} || ['Gi0/9'] }) }, 'FakePeer';
-  @port_rows = ($ports->all, $peer->ports->all);
+  # [ device ip, device name, port, its columns ]
+  my @others = map { my ($ip, $name, $port, $cols) = @$_;
+    FakePortRow->new(owner => $ip, port => $port, %{ $cols || {} },
+      device => bless({ ip => $ip, name => $name }, 'FakePeer')) } @{ $args{others} || [] };
+  @port_rows = ($ports->all, $peer->ports->all, @others);
   vars->{'device_ports'} = $args{cached_ports} if $args{cached_ports};
 
   my $fake_snmp = FakeSNMP->new(%base_snmp, %{ $args{snmp} || {} });
@@ -198,13 +217,15 @@ sub run_neighbors {
   no strict 'refs';
   local *App::Netdisco::Transport::SNMP::reader_for = sub { return $fake_snmp };
   local *App::Netdisco::DB::Result::Device::ports = sub { return $ports };
+  local *App::Netdisco::DB::Result::Device::device_ips
+    = sub { return bless { aliases => ['192.0.2.1', '198.51.100.1'] }, 'FakeAliases' };
   local *{"${pkg}::schema"} = sub { return bless {}, 'FakeSchema' };
   local *{"${pkg}::warning"} = sub { push @warnings, @_ };
   local *{"${pkg}::acl_matches"} = sub { $args{disabled} and $_[1] eq 'skip_neighbors' };
   local *{"${pkg}::is_discoverable"} = sub { 1 };
   local *{"${pkg}::jq_insert"} = sub { 1 };
   local *{"${pkg}::get_device"} = sub {
-    return $_[0] eq $device->ip ? $device : $_[0] eq $peer->ip ? $peer
+    return ($_[0] eq $device->ip or $_[0] eq ($args{own_alias} || '')) ? $device : $_[0] eq $peer->ip ? $peer
       : bless { ip => $_[0] }, 'FakePeer';
   };
 
@@ -548,6 +569,112 @@ subtest 'neighbors__logical_lag_master_entry_skipped__filled_from_member' => sub
   run_neighbors(%xos_lag, snmp => unusable_master_entry(),
     port_cols => { %{ $xos_lag{port_cols} }, '1:53' => { is_master => 1 } });
   is last_write_to('1:53')->[2]{remote_ip}, '192.0.2.20', 'from its member, as before';
+};
+
+# A neighbor with no management address and a chassis ID that is not a MAC
+# address has no c_ip, so it was dropped, and its port had no neighbor though
+# the device is known. Now it is matched, and only when the known device has
+# the same cable on record from its end: two devices can share a name, and a
+# wrong neighbor is worse than none.
+{ package FakeLLDP; our @ISA = ('FakeSNMP'); sub hasLLDP { 1 } sub lldp_ipv6 { $_[0]{lldp_ipv6} } }
+
+my $back = { remote_ip => '192.0.2.1', remote_port => 'Gi1/1' };
+
+# what is stored for Gi1/1, where sw-b is heard without an address
+sub matched {
+  my (%args) = @_;
+  my %snmp = (c_ip => {}, c_id => { '1.1' => 'rack 4' }, lldp_rem_sysname => { '1.1' => 'sw-b' },
+    c_port => { '1.1' => 'Gi0/1' }, %{ $args{snmp} || {} });
+  no warnings 'redefine';
+  local *FakeSNMP::new = sub { my ($class, %vals) = @_; return bless { walk_failures => [], %vals }, 'FakeLLDP' };
+  run_neighbors(others => [['192.0.2.50', 'sw-b', 'Gi0/1', $back]], %args, snmp => \%snmp);
+  my $write = last_write_to($args{port} || 'Gi1/1');
+  return $write ? $write->[2]{remote_ip} : undef;
+}
+
+subtest 'neighbors__no_address_known_device_has_the_other_end__matched' => sub {
+  is matched(), '192.0.2.50', 'by system name';
+  my $row = (last_write_to('Gi1/1') || [])->[2] || {};
+  is $row->{remote_port}, 'Gi0/1', 'remote port';
+  is $row->{remote_id}, 'rack 4', 'the ID is stored as the neighbor gave it';
+  is ${ $row->{is_uplink} || \'' }, 'true', 'an uplink';
+  is_deeply [ sort grep { defined and $_ ne '192.0.2.1' } @{ (neighbor_clears())[0]{bind} } ], ['Gi1/1'],
+    'its port is not cleared';
+  ok !vars->{'queued'}, 'nothing is queued';
+
+  is matched(snmp => { lldp_rem_sysname => {}, c_id => { '1.1' => 'sw-b' } }), '192.0.2.50',
+    'by chassis ID when it gives no name';
+  is matched(snmp => { lldp_rem_sysname => undef, c_id => { '1.1' => 'SW-B' } }), '192.0.2.50',
+    'in any case';
+  is matched(snmp => { lldp_rem_sysname => {}, lldp_v2_rem_sysname => { '1.1' => 'sw-b' } }), '192.0.2.50',
+    'by a system name in LLDP-V2-MIB';
+  is matched(others => [['192.0.2.50', 'sw-b', '1', { %$back, descr => 'Gi0/1' }]]), '192.0.2.50',
+    'its port by description';
+  is matched(own_alias => '198.51.100.1',
+      others => [['192.0.2.50', 'sw-b', 'Gi0/1', { %$back, remote_ip => '198.51.100.1' }]]),
+    '192.0.2.50', 'it has another of our addresses';
+};
+
+subtest 'neighbors__no_address_two_devices_of_one_name__only_the_linked_one' => sub {
+  my @twins = (['192.0.2.50', 'sw-b', 'Gi0/1', $back], ['192.0.2.51', 'sw-b', 'Gi0/1', undef]);
+  is matched(others => [@twins]), '192.0.2.50', 'the one with the other end';
+  is matched(others => [reverse @twins]), '192.0.2.50', 'in either order';
+  is matched(others => [$twins[0], ['192.0.2.51', 'sw-b', 'Gi0/1', { %$back, remote_port => 'Gi1/2' }]]),
+    '192.0.2.50', 'the other is linked to another of our ports';
+  is matched(others => [$twins[0], ['192.0.2.51', 'sw-b', 'Gi0/1', $back]]), undef,
+    'both say they have the other end: none';
+  is matched(port_cols => { map {( $_ => { descr => 'Ethernet' } )} 'Gi1/1', 'Gi1/2' },
+      others => [$twins[0], ['192.0.2.51', 'sw-b', 'Gi0/1', { %$back, remote_port => 'Ethernet' }]]), undef,
+    'the other may have it, by a description that two of our ports have: none';
+};
+
+subtest 'neighbors__no_address_link_not_proved__not_matched' => sub {
+  my %other = (
+    'the name alone, one device' => {},
+    'linked to another device'   => { %$back, remote_ip => '192.0.2.99' },
+    'linked to another of our ports' => { %$back, remote_port => 'Gi1/2' },
+    'linked to a port with a longer name' => { %$back, remote_port => 'Gi1/10' },
+    'its neighbor port unknown'  => { remote_ip => '192.0.2.1' },
+    'an address of ours that belongs to another device' => { %$back, remote_ip => '198.51.100.1' },
+  );
+  is matched(others => [['192.0.2.50', 'sw-b', 'Gi0/1', $other{$_}]]), undef, $_ for sort keys %other;
+
+  is matched(others => [['192.0.2.50', 'sw-b', 'Gi0/2', $back]]), undef, 'another port of it has the link';
+  is matched(port_cols => { map {( $_ => { descr => 'Ethernet' } )} 'Gi1/1', 'Gi1/2' },
+      others => [['192.0.2.50', 'sw-b', 'Gi0/1', { %$back, remote_port => 'Ethernet' }]]), undef,
+    'linked to a description that two of our ports have';
+  foreach my $name ('sw-b.example.com', undef) {
+    is matched(others => [['192.0.2.50', $name, 'Gi0/1', $back]]), undef,
+      'the device is called '. ($name // 'nothing');
+  }
+  is matched(snmp => { lldp_rem_sysname => {}, c_id => {} }), undef, 'no name and no ID';
+  is matched(snmp => { c_port => {} }), undef, 'no port';
+  is matched(snmp => { c_port => { '1.1' => '#' } }), undef, 'a port with no letters';
+};
+
+subtest 'neighbors__no_address_port_with_another_neighbor__left_to_it' => sub {
+  my %two = (c_if => { '1.1' => 1, '1.2' => 1 }, c_port => { '1.1' => 'Gi0/1', '1.2' => 'eth0' });
+  is matched(snmp => { %two, c_ip => { '1.2' => '192.0.2.77' } }), '192.0.2.77', 'the one with an address';
+  is matched(snmp => { %two, lldp_ipv6 => { '1.2' => '2001:db8::77' } }), '2001:db8:0:0:0:0:0:77',
+    'or an IPv6 address';
+  is matched(snmp => { %two, lldp_rem_sysname => { '1.1' => 'sw-b', '1.2' => 'printer' } }),
+    '192.0.2.50', 'one that is not known does not stop the match';
+  is matched(snmp => { %two, lldp_rem_sysname => { '1.1' => 'sw-b', '1.2' => 'sw-c' } },
+      others => [['192.0.2.50', 'sw-b', 'Gi0/1', $back], ['192.0.2.60', 'sw-c', 'eth0', $back]]),
+    undef, 'two known devices, as through a hub: none';
+};
+
+subtest 'neighbors__no_address_manual_link__kept' => sub {
+  matched(links => [{ dev1 => '192.0.2.1', port1 => 'Gi1/1', dev2 => '192.0.2.20', port2 => 'Gi0/9' }]);
+  is scalar(discovered_writes()), 0, 'not written';
+};
+
+subtest 'neighbors__no_address_short_name_walk__clears_nothing' => sub {
+  foreach my $names (qw/lldp_rem_sysname lldp_v2_rem_sysname/) {
+    is matched(snmp => { lldp_rem_sysname => {},
+      walk_status => { $names => outcome($names) } }), undef, "$names: not matched";
+    is scalar(neighbor_clears()), 0, "$names: the stored neighbor stays";
+  }
 };
 
 subtest 'neighbors__two_manual_links__each_its_own_transaction' => sub {
