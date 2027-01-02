@@ -42,6 +42,10 @@ config->{'enable_incomplete_walk_protection'} = 1;
 config->{'queue_neighbors'} = 1;
 config->{'discover_neighbors'} = 1;
 
+# needs a database, and has its own test in xt/430
+{ no warnings 'redefine';
+  *App::Netdisco::Worker::Plugin::Discover::Neighbors::jq_retry = sub { () }; }
+
 package FakeSNMP;
 our $AUTOLOAD;
 sub new { my ($class, %vals) = @_; return bless { walk_failures => [], %vals }, $class; }

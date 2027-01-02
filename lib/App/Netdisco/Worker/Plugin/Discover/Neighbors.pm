@@ -8,6 +8,7 @@ use App::Netdisco::Transport::SNMP ();
 use App::Netdisco::Util::Device qw/get_device is_discoverable match_to_setting/;
 use App::Netdisco::Util::Permission 'acl_matches';
 use App::Netdisco::Util::DiscoverQueue 'queue_neighbor';
+use App::Netdisco::JobQueue 'jq_retry';
 use Dancer::Plugin::DBIC 'schema';
 use List::Util 'pairs';
 use NetAddr::IP::Lite ();
@@ -32,6 +33,11 @@ not yet stored to the database.
 
 Any discovered neighbor unknown to Netdisco will have a C<discover> job
 immediately queued (subject to the filtering by the C<discover_*> settings).
+
+A neighbor known to Netdisco which has stopped answering is tried again sooner
+than C<retry_after>, see C<jq_retry> in L<App::Netdisco::JobQueue>. This is subject
+to the same settings, so not with C<queue_neighbors> off, and not for a neighbor on
+a port with a manual topology link.
 
 =cut
 
@@ -64,6 +70,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
   my @incomplete = ();
   my @to_discover = store_neighbors($device, \@incomplete);
   my (%seen_id, %seen_ip) = ((), ());
+  my @known = ();
 
   # only enqueue if device is not already discovered,
   # discover_* config permits the discovery
@@ -76,6 +83,10 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
           next;
       }
 
+      # before the ID is looked at, as two switches may have the same name
+      my $newdev = get_device($ip);
+      push @known, $newdev->ip if $newdev->in_storage;
+
       if ($remote_id and $seen_id{ $remote_id }++) {
           debug sprintf
             ' queue - skip: %s with ID [%s] already queued from %s',
@@ -83,7 +94,6 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
           next;
       }
 
-      my $newdev = get_device($ip);
       next if $newdev->in_storage;
 
       # risk of things going wrong...?
@@ -95,6 +105,17 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
       vars->{'queued'}->{$ip} = true;
       debug sprintf ' [%s] queue - queued %s for discovery (ID: [%s])',
         $device, $ip, ($remote_id || '');
+  }
+
+  # #1851 a known device that stopped answering may be back. Only for what the
+  # device reports now: not stored neighbors, nor a snapshot of a device. Not
+  # for new devices, as many hosts that speak LLDP never answer SNMP. Not with
+  # netdisco-do -R, whose transaction would keep the lock that jq_retry takes
+  # until the whole discover is done, and so hold up every job that ends.
+  if (scalar @known and not $snmp->offline and not $ENV{ND2_DB_ROLLBACK}) {
+      my @retried = jq_retry(@known);
+      debug sprintf ' [%s] neigh - known neighbors that stopped answering can be tried again: %s',
+        $device->ip, (join ', ', @retried) if scalar @retried;
   }
 
   my $processed = sprintf ' [%s] neigh - processed %s neighbors',

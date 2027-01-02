@@ -20,6 +20,7 @@ our @EXPORT_OK = qw/
   jq_waiting
   jq_lock
   jq_defer
+  jq_retry
   jq_complete
   jq_log
   jq_userlog
@@ -268,6 +269,48 @@ sub jq_defer {
   };
 
   return $happy;
+}
+
+sub jq_retry {
+  my @devices = @_;
+  return () unless scalar @devices;
+  my @retried = ();
+
+  # as jq_warm_thrusters does, this leaves one failure to go: the waiting jobs
+  # of the device may run until one fails to connect, which puts it back at
+  # max_deferrals with a new last_defer. so last_defer stays as it is here, and
+  # with the wait below it is the limit on how often a device that is reported
+  # all the time but never answers is tried.
+
+  # the wait is a part of retry_after so that it follows that setting, also
+  # when it is 0 (never). it has to be well under a day, because with a daily
+  # discoverall the try comes later in the day than the report that allowed it,
+  # and the report of the next day would find a last_defer of under a day ago.
+
+  my $max_deferrals = setting('workers')->{'max_deferrals'};
+
+  try {
+    # on every backend, as only some may be able to reach the device
+    my $skips = schema(vars->{'tenant'})->resultset('DeviceSkip')->search({
+      device => { -in => \@devices },
+      deferrals => { '>=' => $max_deferrals },
+      last_defer => \[q{<= (LOCALTIMESTAMP - ?::interval / 14)}, setting('workers')->{'retry_after'}],
+    });
+    # most often there are none, and then nothing waits for the lock
+    return unless $skips->count;
+
+    schema(vars->{'tenant'})->resultset('DeviceSkip')->txn_do_locked(EXCLUSIVE, sub {
+      @retried = $skips->search(undef, { distinct => 1, order_by => 'device' })
+        ->get_column('device')->all;
+      $skips->update({ deferrals => $max_deferrals - 1 });
+    });
+  }
+  catch {
+    error $_;
+    @retried = ();
+  };
+
+  return @retried;
 }
 
 sub jq_complete {
