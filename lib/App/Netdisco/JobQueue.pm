@@ -21,6 +21,7 @@ our @EXPORT_OK = qw/
   jq_waiting
   jq_lock
   jq_defer
+  jq_retry
   jq_complete
   jq_log
   jq_userlog
@@ -99,6 +100,15 @@ the job to the queue. The C<$job> parameter must be an object which implements
 the Netdisco job instance interface (see below).
 
 Returns true if successful else returns false.
+
+=head2 jq_retry( @ips )
+
+Lets each backend try the given devices again, where it has stopped after
+C<max_deferrals> failed connections and the last one is at least a fourteenth
+of C<retry_after> ago (half a day, by default). The jobs that are waiting for the
+device may then run until one fails to connect. Does not add a job to the queue.
+
+Returns the devices that this changed something for.
 
 =head2 jq_complete( $job )
 
