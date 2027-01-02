@@ -37,6 +37,8 @@
   * #1932 search for what was typed when pressing Enter in Find Anything
   * #1933 show the switch's name when searching for a node by NetBIOS name
   * #1934 open the right port from a link when the port is only a number
+  * #1918 statistics: count a wireless access point once, however many ports
+    it is seen on
 
 2.123001 - 2026-12-27
 

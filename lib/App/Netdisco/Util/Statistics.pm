@@ -74,9 +74,7 @@ sub update_stats {
       phone_count =>
         $schema->resultset('DevicePortProperties')->
           search({-bool => 'remote_is_phone'})->count_rs->as_query,
-      wap_count =>
-        $schema->resultset('DevicePortProperties')->
-          search({-bool => 'remote_is_wap'})->count_rs->as_query,
+      wap_count => _wap_count_query($schema),
 
       netdisco_ver => pretty_version($App::Netdisco::VERSION, 3),
       snmpinfo_ver => pretty_version($snmpinfo_ver, 3),
@@ -87,6 +85,20 @@ sub update_stats {
 
     }, { key => 'primary' });
   });
+}
+
+# an access point can be the neighbor of several ports; one without an ID
+# cannot be told from another, so its port stands in
+sub _wap_count_query {
+  my $schema = shift;
+  return $schema->resultset('DevicePortProperties')->search(
+    { -bool => 'me.remote_is_wap' },
+    {
+      join => 'port',
+      select => [ \q{COUNT(DISTINCT COALESCE(NULLIF(port.remote_id, ''), host(me.ip) || ' ' || me.port))} ],
+      as => ['waps'],
+    },
+  )->as_query;
 }
 
 =head2 pretty_version ( $versionstring , $seglen )
