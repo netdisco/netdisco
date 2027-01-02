@@ -6,7 +6,7 @@
   [% mydlist = [] %]
   [% mydevice = row.dns || row.device_name || row.ip %]
   [% mydlist.push(mydevice) %]
-  [% FOREACH col IN [ row.model row.location row.port row.name row.descr 
+  [% FOREACH col IN [ row.model row.location row.port row.port_name row.descr
                       row.channel row.power row.power2 ] %]
     [% mydlist.push(col) %]
   [% END %]
