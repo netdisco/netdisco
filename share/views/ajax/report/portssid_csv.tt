@@ -4,7 +4,7 @@
 
   [% FOREACH row IN results %]
     [% mylist = [] %]
-    [% device = row.device.dns || row.device.name || row.device.ip %]
+    [% device = row.device.dns || row.device.name || row.ip %]
     [% broadcast = row.broadcast ? 'Yes' : 'No' %]
     [% FOREACH col IN [ device row.port.port row.device.name broadcast row.device.model row.ssid row.device.vendor ] %]
       [% mylist.push(col) %]
@@ -13,11 +13,12 @@
 
   [% END %]
 [% ELSE %]
-  [% CSV.dump(['SSID' 'Count']) %]
+  [% CSV.dump(['SSID' 'Count' 'Broadcast']) %]
 
   [% FOREACH row IN results %]
     [% mylist = [] %]
-    [% FOREACH col IN [ row.ssid row.count ] %]
+    [% broadcast = row.broadcast ? 'Yes' : 'No' %]
+    [% FOREACH col IN [ row.ssid row.count broadcast ] %]
       [% mylist.push(col) %]
     [% END %]
     [% CSV.dump(mylist) %]
