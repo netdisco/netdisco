@@ -770,8 +770,10 @@ sub sanity_macs {
                   }
               }
 
-              # possibly move node to lag master
+              # possibly move node to lag master. a master can be a member of its
+              # own LAG (EXOS, RapidCity), and is not an uplink for that
               if (defined $device_port->slave_of
+                    and $device_port->slave_of ne $port
                     and exists $device_ports->{$device_port->slave_of}) {
 
                   my $parent = $device_port->slave_of;
