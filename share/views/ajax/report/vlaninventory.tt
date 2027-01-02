@@ -8,7 +8,10 @@
     {"data":"vlan","render":{"name":"searchLink","tab":"vlan"}},
     {"data":"description","render":{"name":"searchLink","tab":"vlan"}},
     {"data":"dcount","searchable":false,"render":"number"},
-    {"data":"pcount","searchable":false,"render":"number"}
+    {"data":"pcount","searchable":false,"render":"number"},
+    {"data":"ports_up","searchable":false,"render":"number"},
+    {"data":"ports_down","searchable":false,"render":"number"},
+    {"data":"ports_shutdown","searchable":false,"render":"number"}
   ]
 }'>
   <thead>
@@ -17,6 +20,9 @@
       <th>VLAN Name</th>
       <th>Device Count</th>
       <th>Port Count</th>
+      <th>Ports Up</th>
+      <th>Ports Down</th>
+      <th>Ports Shutdown</th>
     </tr>
   </thead>
 </table>

@@ -21,14 +21,19 @@ get '/ajax/content/report/vlaninventory' => require_login sub {
           'me.vlan' => { '>' => 0 },
           'ports.vlan' => { '>' => 0 },
         },
-        {   join   => { 'ports' => 'vlan_entry' },
+        {   join   => { 'ports' => [qw/ vlan_entry port /] },
             select => [
                 'me.vlan',
                 'me.description',
                 { count => { distinct => 'me.ip' } },
-                { count => 'ports.vlan' }
+                { count => 'ports.vlan' },
+                # up, down and shutdown as on the Ports tab, whose icons also show
+                # blocking, error disabled and free
+                \q{count(port.port) FILTER (WHERE port.up_admin = 'up' AND port.up IN ('up', 'dormant'))},
+                \q{count(port.port) FILTER (WHERE port.up_admin = 'up' AND (port.up IN ('up', 'dormant')) IS NOT TRUE)},
+                \q{count(port.port) FILTER (WHERE port.up_admin IS DISTINCT FROM 'up')},
             ],
-            as       => [qw/ vlan description dcount pcount /],
+            as       => [qw/ vlan description dcount pcount ports_up ports_down ports_shutdown /],
             group_by => [qw/ me.vlan me.description /],
         }
     )->hri->all;

@@ -1,5 +1,5 @@
 [% USE CSV -%]
-[% CSV.dump([ 'VLAN ID' 'VLAN Name' 'Device Count' 'Port Count' ]) %]
+[% CSV.dump([ 'VLAN ID' 'VLAN Name' 'Device Count' 'Port Count' 'Ports Up' 'Ports Down' 'Ports Shutdown' ]) %]
 
 [% FOREACH row IN results %]
   [% mylist = [] %]
@@ -7,6 +7,9 @@
   [% mylist.push(row.description) %]
   [% mylist.push(row.dcount) %]
   [% mylist.push(row.pcount) %]
+  [% mylist.push(row.ports_up) %]
+  [% mylist.push(row.ports_down) %]
+  [% mylist.push(row.ports_shutdown) %]
   [% CSV.dump(mylist) %]
 
 [% END %]
