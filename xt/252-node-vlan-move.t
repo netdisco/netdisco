@@ -26,7 +26,11 @@
 #     site's own worker said its read was short; the rows read are stored;
 #   - a VLAN the SNMP session could not be switched to is not read, so it gets
 #     no MACs from the VLAN before, and nothing on the port is archived;
-#   - with enable_incomplete_walk_protection off, no SNMP read counts as whole.
+#   - with enable_incomplete_walk_protection off, no SNMP read counts as whole;
+#   - node_freshness archives the nodes a whole read did not see, and none after
+#     a read that was cut short, which the job log says, or that failed, where
+#     the log has only the failure;
+#   - a pseudo device with no SNMP keeps its rows in other VLANs of the port.
 #
 # The store worker runs for real, with sanity_macs, against a node table in
 # an in-memory SQLite database, so the conditions store_node builds are run
@@ -69,6 +73,8 @@ plan skip_all => 'DBD::SQLite is not installed'
 
 my $NODES = 'App::Netdisco::Worker::Plugin::Macsuck::Nodes';
 my ($db, $port_macs);
+my $THEN = '2026-11-01 00:00:00';
+my $NOW  = '2026-12-30 12:00:00';
 
 # schema('netdisco') as store_node sees it: the node table of $db, and no
 # OUI, as the Manufacturer lookup is PostgreSQL only
@@ -139,6 +145,13 @@ $SIG{__WARN__} = sub { warn @_ unless $_[0] =~ /currently unversioned/ };
   no strict 'refs';
   *{"${NODES}::schema"} = sub { FakeSchema->new };
   *{"${NODES}::get_port_macs"} = sub { $port_macs || {} };
+  # SQLite has no interval, so there every row older than the read is stale
+  my $archive = \&{"${NODES}::archive_stale_nodes"};
+  *{"${NODES}::archive_stale_nodes"} = sub {
+    return $archive->(@_) if $db->storage->sqlt_type eq 'PostgreSQL' or not setting('node_freshness');
+    return $db->resultset('Node')->search({ switch => $_[0]->ip, -bool => 'active',
+      time_last => { '<' => $NOW } })->update({ active => \'false' });
+  };
 }
 
 my $SW   = '192.0.2.1';
@@ -146,8 +159,6 @@ my $SW2  = '192.0.2.2';
 my $HOST = '02:00:00:00:52:01';
 my $PEER = '02:00:00:00:52:02';
 my $NBR  = '02:00:00:00:52:03';
-my $THEN = '2026-11-01 00:00:00';
-my $NOW  = '2026-12-30 12:00:00';
 
 my $device = App::Netdisco::DB->resultset('Device')->new_result({ ip => $SW });
 $device->in_storage(1);
@@ -195,7 +206,7 @@ sub last_of {
 }
 
 # the store phase after the main phase left $fwtable and, when it was short,
-# the flag; ports default to plain edge ports
+# the flag; ports default to plain edge ports. returns the worker's status
 sub macsuck_store {
   my (%arg) = @_;
   my $fwtable = $arg{fwtable};
@@ -210,7 +221,9 @@ sub macsuck_store {
   vars->{'timestamp'} = $db->storage->sqlt_type eq 'PostgreSQL'
     ? "'$NOW'::timestamp" : "'$NOW'";
   no warnings 'redefine';
-  local *App::Netdisco::Backend::Job::best_status = sub { 'info' };
+  local *App::Netdisco::Backend::Job::best_status = sub { $arg{status} || 'info' };
+  no strict 'refs';
+  local *{'App::Netdisco::DB::Result::Device::update'} = sub { $_[0] };
   store_worker()->(job());
 }
 
@@ -233,11 +246,11 @@ sub iosxe_ssh {
 # the CLI worker with the real collector, or with no session when $ssh is undef;
 # returns the table it leaves for the store phase
 sub cli_gather {
-  my ($ssh, $platform) = @_;
+  my ($ssh, $platform, $auth) = @_;
   my $expect = $ssh ? $ssh->install_expect : undef;
   my $session = $ssh ? MySession->new(ssh => $ssh, auth => {}, host => $SW,
     platform => ($platform || App::Netdisco::SSHCollector::Platform::IOSXE->new)) : undef;
-  local config->{'device_auth'} = [{ tag => 'test', driver => 'cli', platform => 'IOSXE' }];
+  local config->{'device_auth'} = [$auth || { tag => 'test', driver => 'cli', platform => 'IOSXE' }];
   no warnings 'redefine';
   local *App::Netdisco::Transport::SSH::session_for = sub { $session };
   eval { main_worker('cli')->(job()) };
@@ -282,7 +295,7 @@ sub case {
   my ($name, $code) = @_;
   subtest $name => sub {
     vars->{'fwtable'} = {};
-    vars->{'macsuck_incomplete'} = 0;
+    vars->{$_} = 0 for qw/macsuck_incomplete macsuck_keep_vlans/;
     eval { $db->txn_do(sub { $code->(); die "rollback\n" }) };
     like $@, qr/rollback/, 'ran and rolled back';
   };
@@ -538,11 +551,15 @@ sub cases {
     return $ssh;
   };
 
+  # an entry with no platform, as for a Python worklet, never gives a session
+  my @python = (undef, undef, { tag => 'test', driver => 'cli' });
+
   # SNMP sees VLAN 10 and only the CLI sees VLAN 200
   foreach my $how (
     [ 'cutOff',    1, sub { iosxe_ssh($row)->timeout_on('show mac address-table') } ],
     [ 'refused',   1, $refused ],
     [ 'noSession', 1, sub { undef } ],
+    [ 'forPython', 1, sub { @python } ],
     [ 'died',      1, sub { iosxe_ssh(), PlatformThatDies->new } ],
     [ 'readWhole', 0, sub { iosxe_ssh($row) } ],
     [ 'noMacsuck', 0, sub { iosxe_ssh(), PlatformWithoutMacsuck->new } ],
@@ -583,6 +600,45 @@ sub cases {
     snmp_gather($port);
     macsuck_store(fwtable => vars->{'fwtable'});
     is state_of($SW, $port, '10', $HOST), 'active', 'the row read is stored';
+    is state_of($SW, $port, '200', $HOST), 'active', 'VLAN 200 row kept';
+  };
+
+  # $PEER, seen before, is not in the table read now
+  foreach my $how (
+    # what was read, what $PEER is then, best status of the main phase
+    [ 'wholeWalk',             'archived', 'done',  sub { snmp_gather($port) } ],
+    [ 'shortWalk',             'active',   'done',  sub { snmp_gather($port, 'fw_mac') } ],
+    [ 'noConnection',          'active',   'defer', sub { snmp_gather(undef) } ],
+    [ 'noWorkerRan',           'active',   'info',  sub { } ],
+    [ 'cliCutOff',             'active',   'done',  sub {
+        cli_gather(iosxe_ssh($row)->timeout_on('show mac address-table')) } ],
+    [ 'cliNoSession',          'active',   'done',  sub { snmp_gather($port); cli_gather(undef) } ],
+    [ 'cliForPython',          'archived', 'done',  sub { snmp_gather($port); cli_gather(@python) } ],
+    [ 'cliWhole_pseudoDevice', 'archived', 'done',  sub {
+        local $device->{_column_data}{is_pseudo} = 1;
+        snmp_gather(undef); cli_gather(iosxe_ssh($row)) } ],
+    [ 'protectionOff',         'archived', 'done',  sub {
+        config->{'enable_incomplete_walk_protection'} = 0; snmp_gather($port) } ],
+  ) {
+    my ($name, $peer, $status, $read) = @$how;
+    case "nodeFreshness_${name}__unseen_node__$peer" => sub {
+      local config->{'node_freshness'} = 60;
+      local config->{'enable_incomplete_walk_protection'} = 1;
+      seed([$SW, 'Gi1/0/2', '10', $PEER, 1]);
+      $read->();
+      my $log = macsuck_store(fwtable => vars->{'fwtable'}, status => $status)->log;
+      is state_of($SW, 'Gi1/0/2', '10', $PEER), $peer, 'the node not seen';
+      ($peer eq 'active' && $status eq 'done' ? \&like : \&unlike)
+        ->($log, qr/kept nodes not seen/, 'the job log');
+    };
+  }
+
+  case 'pseudoDevice_noSnmp_cliWhole__other_vlan_row__kept' => sub {
+    local $device->{_column_data}{is_pseudo} = 1;
+    seed([$SW, $port, '200', $HOST, 1]);
+    snmp_gather(undef);
+    cli_gather(iosxe_ssh($row));
+    macsuck_store(fwtable => vars->{'fwtable'});
     is state_of($SW, $port, '200', $HOST), 'active', 'VLAN 200 row kept';
   };
 

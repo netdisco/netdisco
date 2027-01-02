@@ -40,6 +40,9 @@ register_worker({ phase => 'early',
   vars->{'macsuck_vlan_names'} = undef;
   # set when the SNMP or CLI worker did not read every table whole
   vars->{'macsuck_incomplete'} = 0;
+  # set when a worker had nothing to read: no reason to keep every node, but
+  # the table may lack a VLAN, so a MAC is not said to have left one
+  vars->{'macsuck_keep_vlans'} = 0;
 
   # cache the device ports to save hitting the database for many single rows
   vars->{'device_ports'} = {map {($_->port => $_)}
@@ -91,8 +94,16 @@ register_worker({ phase => 'main', driver => 'cli',
   my $was_incomplete = vars->{'macsuck_incomplete'};
   vars->{'macsuck_incomplete'} = 1;
 
-  my $cli = App::Netdisco::Transport::SSH->session_for($device)
-    or return Status->defer("macsuck failed: could not SSH connect to $device");
+  my $cli = App::Netdisco::Transport::SSH->session_for($device);
+  if (not $cli) {
+      # a device_auth entry with no platform is not for this worker but for a
+      # Python worklet or a site's own, so no read failed
+      if (not grep {$_->{platform}} @{ setting('device_auth') || [] }) {
+          vars->{'macsuck_incomplete'} = $was_incomplete;
+          vars->{'macsuck_keep_vlans'} = 1;
+      }
+      return Status->defer("macsuck failed: could not SSH connect to $device");
+  }
 
   # Retrieve data through SSH connection
   my ($macs, $cut_off) = $cli->macsuck;
@@ -130,8 +141,16 @@ register_worker({ phase => 'main', driver => 'snmp',
   my $was_incomplete = vars->{'macsuck_incomplete'};
   vars->{'macsuck_incomplete'} = 1;
 
-  my $snmp = App::Netdisco::Transport::SNMP->reader_for($device)
-    or return Status->defer("macsuck failed: could not SNMP connect to $device");
+  my $snmp = App::Netdisco::Transport::SNMP->reader_for($device);
+  if (not $snmp) {
+      # a pseudo device may have no SNMP at all, and its CLI read can still be
+      # whole
+      if ($device->is_pseudo) {
+          vars->{'macsuck_incomplete'} = $was_incomplete;
+          vars->{'macsuck_keep_vlans'} = 1;
+      }
+      return Status->defer("macsuck failed: could not SNMP connect to $device");
+  }
 
   # get forwarding table data via basic snmp connection
   my $interfaces = $snmp->interfaces || {};
@@ -185,8 +204,9 @@ register_worker({ phase => 'main', driver => 'snmp',
   # job's first walk, as a table an earlier worker read short is cached
   if (my @short = incomplete_walks_for($device, $snmp, 0,
         qw/interfaces fw_mac fw_port bp_index qb_fw_vlan/)) {
-      debug sprintf ' [%s] macsuck - %d incomplete forwarding table walks,'
-        .' keeping nodes in other VLANs of their port active', $device->ip, scalar @short;
+      debug sprintf ' [%s] macsuck - incomplete walks of %s,'
+        .' keeping nodes in other VLANs of their port active', $device->ip,
+        (join ', ', List::MoreUtils::uniq(map {$_->{leaf}} @short));
   }
   # with the protection off, a short walk cannot be told from a whole one
   elsif (setting('enable_incomplete_walk_protection')) {
@@ -204,7 +224,7 @@ register_worker({ phase => 'store',
 
   # every VLAN each port reported each MAC in, before the filters below
   # drop any, so a MAC seen in two VLANs of a port stays active in both
-  my $seen_vlans = vars->{'macsuck_incomplete'} ? undef
+  my $seen_vlans = (vars->{'macsuck_incomplete'} or vars->{'macsuck_keep_vlans'}) ? undef
     : vlans_seen(vars->{'fwtable'}, vars->{'device_ports'});
 
   # remove macs on forbidden vlans
@@ -242,19 +262,30 @@ register_worker({ phase => 'store',
   debug sprintf ' [%s] macsuck - stored %s forwarding table entries',
     $device->ip, $node_count;
 
-  # a use for $now ... need to archive disappeared nodes
   my $now = vars->{'timestamp'};
-  my $archived = archive_stale_nodes($device, $now);
-
-  debug sprintf ' [%s] macsuck - removed %d fwd table entries to archive',
-    $device->ip, $archived;
-
   my $status = $job->best_status;
-  if (Status->$status->level == Status->done->level) {
+  my $done = (Status->$status->level == Status->done->level);
+  my $ended = "Ended macsuck for $device";
+
+  # a use for $now ... need to archive disappeared nodes. a node missing from
+  # a read that failed or was cut short has not disappeared. with the
+  # protection off every SNMP read counts as short, so the flag says nothing
+  if ($done and not (vars->{'macsuck_incomplete'}
+        and setting('enable_incomplete_walk_protection'))) {
+      my $archived = archive_stale_nodes($device, $now);
+
+      debug sprintf ' [%s] macsuck - removed %d fwd table entries to archive',
+        $device->ip, $archived;
+  }
+  elsif ($done and setting('node_freshness')) {
+      $ended .= ', kept nodes not seen as not every table was read whole';
+  }
+
+  if ($done) {
       $device->update({last_macsuck => \$now});
   }
 
-  return Status->$status("Ended macsuck for $device");
+  return Status->$status($ended);
 });
 
 
