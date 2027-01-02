@@ -715,9 +715,10 @@ sub _csv_download_link {
 }
 
 # the fields each device tab offers, in the order the sidebar renders them, so
-# that the reset address reads the way it did when the browser built it
+# that the reset address reads the way it did when the browser built it. prefer
+# goes with f, or a reset would turn the port named "24" into VLAN 24
 my %RESET_FIELDS = (
-  ports  => [qw/q f partial invert/],
+  ports  => [qw/q prefer f partial invert/],
   netmap => [qw/q/],
 );
 

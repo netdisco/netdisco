@@ -6,7 +6,7 @@
   "deferRender": true,
   "columns": [
     {"data":"ip","render":{"name":"deviceName"}},
-    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data","flags":"c_nodes=on"}},
+    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data","flags":"c_nodes=on&prefer=port"}},
     {"data":"remote_id","render":"escape"},
     {"data":"remote_ip","render":{"name":"searchNodeLink","always":true}},
     {"data":"remote_port","render":"escape"},

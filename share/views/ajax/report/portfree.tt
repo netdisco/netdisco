@@ -10,7 +10,7 @@
   "order": [],
   "columns": [
     {"data":"ip","render":{"name":"deviceName"}},
-    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data","flags":"c_nodes=on&n_archived=on"}},
+    {"data":"port","type":"portsort","render":{"name":"devicePortsLink","q":"ip","f":"data","flags":"c_nodes=on&n_archived=on&prefer=port"}},
     {"data":"name","render":"escape"},
     {"data":"vlan","render":"escape"},
     {"data":"up_admin","searchable":false,"render":"escape"},
