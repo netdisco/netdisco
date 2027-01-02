@@ -115,6 +115,9 @@ jobs:
       - name: The component binds once on the document and builds no markup
         run: node --test xt/js/typeahead-source.test.js
 
+      - name: Enter in the search boxes searches for what was typed
+        run: node --test xt/js/typeahead-enter.test.js
+
   deferred-nodes:
     name: deferred node list recovery
     runs-on: ubuntu-latest
