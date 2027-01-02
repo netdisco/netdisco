@@ -119,7 +119,9 @@ device_auth:
 #neighbor_queue_limit: 500
 
 # number of parallel DNS queries for device and node names, and the seconds to
-# wait for a reply on each try
+# wait for a reply on each try. an answer is used as soon as it arrives, so
+# lower timeouts only help when a DNS server does not reply: [1, 2] gives up
+# after 3 seconds
 # ```````````````````````````````````````````````````````````````````````````
 #dns:
 #  max_outstanding: 50
