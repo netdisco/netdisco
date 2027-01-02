@@ -3,11 +3,15 @@ package App::Netdisco::Util::JobAction;
 use strict;
 use warnings;
 
+use JSON::PP ();
+use Try::Tiny;
+
 use base 'Exporter';
 our @EXPORT = ();
 our @EXPORT_OK = qw/
   action_is_refused
   override_is_refused
+  without_hook_settings
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -17,8 +21,8 @@ App::Netdisco::Util::JobAction
 
 =head1 DESCRIPTION
 
-Job actions which the web frontend and the API will not queue, and settings
-which a job queued by them may not override.
+Job actions which the web frontend and the API will not queue, settings
+which a job queued by them may not override, and what they list of a job.
 
 There are no default exports, however the C<:all> tag will export all
 subroutines.
@@ -45,6 +49,35 @@ sub action_is_refused {
   return 1 if $action =~ m/\0/;
   my ($base) = split m/::/, $action;
   return (($base and exists $refused_action{$base}) ? 1 : 0);
+}
+
+=head2 without_hook_settings( @jobs )
+
+Returns the job rows (hash references) for listing, without the settings of
+hooks, which can hold passwords and tokens. The C<subaction> of a hook job is
+its settings until the job has run, and is emptied. After an exec hook it is
+the result, which is kept, without the command that was run.
+
+=cut
+
+sub without_hook_settings {
+  my @jobs = @_;
+  foreach my $job (@jobs) {
+      my ($base) = split m/::/, lc($job->{action} || '');
+      $job->{subaction} = _exec_hook_result($job->{subaction})
+        if $base and $base eq 'hook';
+  }
+  return @jobs;
+}
+
+# the settings are base64, so only a result is a JSON object
+sub _exec_hook_result {
+  my $subaction = shift // '';
+  my $coder  = JSON::PP->new->canonical->allow_nonref;
+  my $result = try { $coder->decode($subaction) } catch { undef };
+  return '' if ref {} ne ref $result or not exists $result->{result};
+  delete $result->{cmd};
+  return $coder->encode($result);
 }
 
 =head2 override_is_refused( $name )
