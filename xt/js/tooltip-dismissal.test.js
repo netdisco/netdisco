@@ -94,6 +94,76 @@ test('hideWithTooltip__no_tooltip_has_been_shown_yet__still_hides', () => {
     'bootstrap builds an instance on first hover, so there is often none to dispose');
 });
 
+// --- a tip that is fading out ----------------------------------------------
+//
+// dispose() does not cancel the callback bootstrap queued for the end of a
+// fade, so a tip disposed while it faded out threw a moment later and the page
+// said "Something on this page failed". Tabbing into a sidebar field and then
+// clicking a tab with no sidebar did it.
+//
+// The stub above cannot show a fade, so these run the vendored Bootstrap on a
+// stand-in page, with its drawing and its end-of-fade timer replaced.
+
+function fadingPage() {
+  const page = { tips: 0, queued: [] };
+  const element = (attrs = {}) => ({
+    nodeType: 1, style: {}, dataset: {}, ownerDocument: page.document,
+    getAttribute: (n) => attrs[n] ?? null,
+    setAttribute: (n, v) => { attrs[n] = v },
+    removeAttribute: (n) => { delete attrs[n] },
+    matches: () => true, querySelectorAll: () => [], closest: () => null,
+    addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
+  });
+  page.document = { ...element(), documentElement: { contains: (el) => el === page.trigger } };
+  page.document.body = { ...element(), append: () => { page.tips += 1 } };
+  page.trigger = element({ 'data-bs-original-title': 'Old' });
+  page.trigger.ownerDocument = page.document;
+  const module = { exports: {} };
+  // eslint-disable-next-line no-new-func
+  new Function('module', 'exports', 'window', 'document',
+    fs.readFileSync(path.join(ROOT, 'share', 'public', 'javascripts', 'bootstrap.min.js'), 'utf8'))(
+    module, module.exports, { ...element() }, page.document);
+  const { Tooltip } = module.exports;
+  Object.assign(Tooltip.prototype, {
+    _createTipElement: () => {
+      const classes = new Set();
+      return { ...element(), remove: () => { page.tips -= 1 },
+        classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) } };
+    },
+    _createPopper: () => ({ destroy() {} }),
+    _queueCallback: (fn) => page.queued.push(fn),
+  });
+  page.endFade = () => { page.queued.splice(0).forEach((fn) => fn()) };
+  page.tooltip = new Tooltip(page.trigger, { trigger: 'manual' });
+  // eslint-disable-next-line no-new-func
+  Object.assign(page, new Function('document', 'bootstrap',
+    extract('disposeTooltips') + extract('retitleTooltip')
+    + '; return { disposeTooltips, retitleTooltip };')(page.document, module.exports));
+  page.tooltip.show();
+  page.endFade();
+  return page;
+}
+
+for (const [name, act, title] of [
+  ['disposeTooltips', (page) => page.disposeTooltips(page.trigger), null],
+  ['retitleTooltip', (page) => page.retitleTooltip(page.trigger, 'New'), 'New'],
+]) {
+  for (const again of [false, true]) {
+    test(name + '__a_tip_fading_out' + (again ? '_and_shown_again' : '') + '__goes_at_once_and_throws_nothing_later', () => {
+      const page = fadingPage();
+      page.tooltip.hide();
+      if (again) page.tooltip.show();
+      assert.strictEqual(page.tips, 1);
+      act(page);
+      assert.strictEqual(page.tips, 0, 'the tip is still on the page');
+      assert.strictEqual(page.tooltip._element, null, 'the instance is kept, with its old title');
+      assert.strictEqual(page.trigger.getAttribute('data-bs-title'), title);
+      assert.ok(page.queued.length, 'bootstrap queued nothing, so this proves nothing');
+      assert.doesNotThrow(page.endFade, 'bootstrap read the disposed instance when the fade ended');
+    });
+  }
+}
+
 // --- the rule --------------------------------------------------------------
 //
 // A helper only two call sites use fixes only two call sites. This reads the
