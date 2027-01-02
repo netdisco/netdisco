@@ -7,6 +7,8 @@
 
   [BUG FIXES]
 
+  * Python worklets: run a job that is taken up again after a backend restart,
+    instead of failing it
   * #1945 archive a node's VLAN 0 entry once it's seen in a real VLAN
   * #1946 don't ask for plugin JavaScript and CSS on the login page
   * #1950 don't throw when a tooltip is removed while it fades out
