@@ -14,6 +14,7 @@
     the SSID Inventory CSV
   * #1952 copy an API token over plain HTTP, and only say Copied once it is
   * #1953 keep a report option set to 0 or cleared after a reload
+  * #1955 keep an = in a port name, location or contact that is set by a job
 
 2.124000 - 2027-01-02
 
