@@ -32,4 +32,7 @@ __PACKAGE__->add_columns(
   },
 );
 
+# a serial, so unique, though the table has no key in the database
+__PACKAGE__->set_primary_key("entry");
+
 1;
