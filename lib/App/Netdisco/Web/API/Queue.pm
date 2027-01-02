@@ -50,9 +50,14 @@ swagger_path {
 
   my $queued  = try { $rs->search({ status => 'queued'  })->count } catch { 0 };
   # no job has the status 'running': a job a backend has taken stays 'queued'
-  # with that backend set (jq_lock), which is what /metrics counts as running
+  # with that backend set (jq_lock). a backend that died leaves its jobs so, and
+  # they are stale and not running, as the Job Queue page shows them
   my $running = try {
-    $rs->search({ status => 'queued', backend => { '!=' => undef } })->count;
+    $rs->search({
+      status  => 'queued',
+      backend => { '!=' => undef },
+      started => \[q/> (LOCALTIMESTAMP - ?::interval)/, setting('jobs_stale_after')],
+    })->count;
   } catch { 0 };
   my $done    = try { $rs->search({ status => 'done',  %$since_filter })->count } catch { 0 };
   my $failed  = try { $rs->search({ status => 'error', %$since_filter })->count } catch { 0 };
