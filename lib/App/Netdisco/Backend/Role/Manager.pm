@@ -98,8 +98,11 @@ sub worker_body {
               if ($job->device) {
                   my ($action, $device) = ($job->action, $job->device);
                   foreach my $p ( @{$t->table} ) {
+                      # only pollers of this backend's own user
+                      next unless defined $p->{uid} and $p->{uid} == $<;
+                      # OpenBSD puts "perl: " before the title
                       if ($p->cmndline
-                            and $p->cmndline =~ m/nd2: #\d+ poll: #\d+: \Q${action} ${device}\E(?:\s|$)/) {
+                            and $p->cmndline =~ m/^(?:[^:\s]+: )?nd2: #\d+ poll: #\d+: \Q${action}\E \Q${device}\E(?:\s|\z)/) {
                           debug "mgr ($wid): duplicate running job detected: $display_name";
                           next JOB;
                       }

@@ -50,6 +50,7 @@
     names the new location
   * Job Queue page and GET /api/v1/queue/jobs: do not list the settings of a hook
     job; the result of an exec hook is still listed, without its command
+  * Backend: look for a running job only in the titles of the backend's own pollers
 
 2.123001 - 2026-12-27
 

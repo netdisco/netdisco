@@ -17,6 +17,14 @@ with 'App::Netdisco::Worker::Runner';
 
 sub worker_begin { (shift)->{started} = time }
 
+# the manager reads the title to see which jobs are running, so the text
+# after the marker holds no control characters and no marker of its own
+my $title_text = sub {
+  (my $text = shift) =~ s/\p{Cc}/ /g;
+  $text =~ s/nd2:+/nd2/g;
+  return $text;
+};
+
 sub worker_body {
   my $self = shift;
   my $wid = $self->wid;
@@ -32,7 +40,7 @@ sub worker_body {
           # the title shows the port, so take any overrides out of it first
           $job->apply_config_overrides;
           prctl sprintf 'nd2: #%s poll: #%s: %s',
-            $wid, $job->id, $job->display_name;
+            $wid, $job->id, $title_text->($job->display_name);
           info sprintf "pol (%s): starting %s job(%s) at %s",
             $wid, $job->action, $job->id, $job->started;
           $self->run($job);
