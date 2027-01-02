@@ -137,7 +137,7 @@
             "Regexp::Common" : "2017060201",
             "Regexp::Common::net::CIDR" : "0",
             "Role::Tiny" : "1.002005",
-            "SNMP::Info" : "3.986000",
+            "SNMP::Info" : "3.986002",
             "SQL::Abstract" : "2.000003",
             "SQL::Translator" : "0.11024",
             "Safe" : "2.27",
@@ -187,7 +187,7 @@
    "provides" : {
       "App::Netdisco" : {
          "file" : "lib/App/Netdisco.pm",
-         "version" : "2.123001"
+         "version" : "2.124000"
       },
       "App::Netdisco::AnyEvent::Nbtstat" : {
          "file" : "lib/App/Netdisco/AnyEvent/Nbtstat.pm"
@@ -907,6 +907,9 @@
       "App::Netdisco::Web::Plugin::Report::PortBlocking" : {
          "file" : "lib/App/Netdisco/Web/Plugin/Report/PortBlocking.pm"
       },
+      "App::Netdisco::Web::Plugin::Report::PortFree" : {
+         "file" : "lib/App/Netdisco/Web/Plugin/Report/PortFree.pm"
+      },
       "App::Netdisco::Web::Plugin::Report::PortLog" : {
          "file" : "lib/App/Netdisco/Web/Plugin/Report/PortLog.pm"
       },
@@ -1214,6 +1217,6 @@
       "x_IRC" : "irc://irc.libera.chat/#netdisco",
       "x_MailingList" : "https://lists.sourceforge.net/lists/listinfo/netdisco-users"
    },
-   "version" : "2.123001",
+   "version" : "2.124000",
    "x_serialization_backend" : "JSON::PP version 4.16"
 }
