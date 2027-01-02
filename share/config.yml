@@ -837,6 +837,7 @@ wap_platforms:
   - '(?i:\bwap\b)'
   - 'cisco\s+AIR-[L|C]?AP'
   - '-(?i:K9W8)-?'
+  - '(?i:cisco\s+C91(20|36))'
 
 # --------------
 # BACKEND DAEMON
