@@ -35,6 +35,12 @@ hook 'before_template' => sub {
     }
 };
 
+# the sidebar sends one domain or several, with the empty one named "blank"
+sub _stored_domains {
+    my $domain = shift;
+    return [ map { $_ eq 'blank' ? '' : $_ } ref $domain ? @$domain : $domain ];
+}
+
 get '/ajax/content/report/netbios/data' => require_login sub {
     send_error( 'Missing parameter', 400 )
         unless ( param('draw') && param('draw') =~ /\d+/ );
@@ -43,8 +49,7 @@ get '/ajax/content/report/netbios/data' => require_login sub {
 
     my $rs = schema(vars->{'tenant'})->resultset('NodeNbt');
 
-    my $search = $domain eq 'blank' ? '' : $domain;
-    $rs = $rs->search( { domain => $search } )
+    $rs = $rs->search( { domain => _stored_domains($domain) } )
         ->order_by( [ { -asc => 'domain' }, { -desc => 'time_last' } ] );
 
     my $exp_params = expand_hash( scalar params );
@@ -73,9 +78,8 @@ get '/ajax/content/report/netbios' => require_login sub {
     my @results;
 
     if ( defined $domain && !request->is_ajax ) {
-        my $search = $domain eq 'blank' ? '' : $domain;
         @results
-            = $rs->search( { domain => $search } )
+            = $rs->search( { domain => _stored_domains($domain) } )
             ->order_by( [ { -asc => 'domain' }, { -desc => 'time_last' } ] )
             ->hri->all;
 
