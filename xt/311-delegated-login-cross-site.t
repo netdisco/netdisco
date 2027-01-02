@@ -1,7 +1,8 @@
 #!/usr/bin/env perl
 
-# With the login left to a proxy, or with no_auth, a request that changes something
-# must come from Netdisco's own pages.
+# A request that changes something must come from Netdisco's own pages. The API is
+# left out, unless the login is left to a proxy or there is none (no_auth). So must
+# a logout, which clears the API token.
 #
 # The requests go through the real web application, with the middleware that
 # bin/netdisco-web-fg installs. Only the user, its roles, the database and the
@@ -44,11 +45,14 @@ no warnings qw/once redefine/; # Dancer turns every warning back on
   sub create { return 1 }
 }
 
-my (@queued, @warnings, $content_type);
+my (@queued, @warnings, @logins, @cleared, $has_session, $content_type);
 *App::Netdisco::Web::Auth::Provider::DBIC::validate_api_token = sub {
   return ($_[1] eq 'goodtoken' ? FakeUser->new('apiuser') : undef);
 };
 *App::Netdisco::Web::Auth::Provider::DBIC::get_user_details = sub { return FakeUser->new($_[1]) };
+*App::Netdisco::Web::AuthN::login_is_limited = sub { return 0 };
+*App::Netdisco::Web::AuthN::log_login_event = sub { return 1 };
+*App::Netdisco::Web::AuthN::authenticate_user = sub { push @logins, $_[0]; return };
 *App::Netdisco::Web::AuthN::credential_stamp = sub { return 'unchanged' };
 *App::Netdisco::Web::AuthN::warning = sub { push @warnings, $_[0] };
 *Dancer::Plugin::Auth::Extensible::logged_in_user = sub { return { username => 'someone' } };
@@ -84,7 +88,7 @@ sub send_with {
   push @headers, 'X-REMOTE_USER' => 'someone' if ($login || '') eq 'trust_x_remote_user';
   unshift @headers, Host => $HOST unless grep { $_ eq 'Host' } @headers;
 
-  @queued = @warnings = ();
+  @queued = @warnings = @logins = ();
   my $env = HTTP::Request->new($method, "http://$HOST$path",
     [@more, @headers, 'Content-Length' => length $body], $body)->to_psgi;
   $env->{REMOTE_ADDR} = '127.0.0.1';
@@ -178,8 +182,112 @@ foreach my $method (qw/GET HEAD OPTIONS/) {
   is scalar @warnings, 0, "\L$method\E__link_from_another_site__is_not_refused";
 }
 
-# as shipped, with the cookie or a token as the login
-isnt((send_with(undef, \@FORM, @CROSS))[0], 403, 'form__as_shipped__has_no_such_check');
+# /logout is a GET that changes something
+{
+  package LogoutUser;
+  our @ISA = ('FakeUser');
+  sub in_storage { return 1 }
+  sub update { push @cleared, $_[0]->username; return $_[0] }
+  sub discard_changes { return $_[0] }
+
+  package LogoutSchema;
+  our @ISA = ('FakeSchema');
+  sub find { return LogoutUser->new($_[1]->{username} || 'nobody') }
+}
+*App::Netdisco::Web::AuthN::schema = sub { return LogoutSchema->new };
+*App::Netdisco::Web::AuthN::_session_is_current = sub { return $has_session };
+*App::Netdisco::Web::AuthN::_token_user = sub {
+  return ((request->header('Authorization') || '') eq 'goodtoken' ? LogoutUser->new('apiuser') : undef);
+};
+
+sub logout_with {
+  my ($login, $path, @headers) = @_;
+  @cleared = ();
+  my ($status) = send_with($login, [GET => $path, ''], @headers);
+  return ($status, scalar @cleared);
+}
+
+my @SITE = ('Sec-Fetch-Site' => 'cross-site'); # a followed link has no Origin
+foreach my $login (undef, qw/trust_x_remote_user trust_remote_user no_auth/) {
+  my $name = $login || 'as_shipped';
+  $has_session = 1;
+  is_deeply [logout_with($login, '/logout', @SITE)], [403, 0],
+    "logout__${name}_and_another_site__is_refused_and_keeps_the_token";
+  is scalar @warnings, 1, "logout__${name}_and_another_site__warns_once";
+  is_deeply [logout_with($login, '/logout', 'Sec-Fetch-Site' => 'same-origin')], [302, 1],
+    "logout__${name}_and_own_page__clears_the_token";
+}
+
+foreach my $case (
+  ['sibling_site',      [403, 0], 'Sec-Fetch-Site' => 'same-site'],
+  ['typed_by_the_user', [302, 1], 'Sec-Fetch-Site' => 'none'],
+  ['no_browser_headers', [302, 1]],
+  ['same_origin_and_changed_host', [302, 1], 'Sec-Fetch-Site' => 'same-origin', Host => 'localhost:5000'],
+) {
+  my ($name, $expected, @headers) = @$case;
+  $has_session = 1;
+  is_deeply [logout_with(undef, '/logout', @headers)], $expected, "logout__${name}__"
+    . ($expected->[1] ? 'clears_the_token' : 'is_refused_and_keeps_the_token');
+}
+
+@cleared = ();
+is((send_with(undef, [HEAD => '/logout', ''], @SITE))[0], 403, 'head_logout__another_site__is_refused');
+is scalar @cleared, 0, 'head_logout__another_site__keeps_the_token';
+is((logout_with('no_auth', '/t/netdisco/logout', @SITE))[1], 0,
+  'logout__tenant_path_and_another_site__keeps_the_token');
+is((logout_with('no_auth', '/t/netdisco/logout', 'Sec-Fetch-Site' => 'same-origin'))[1], 1,
+  'logout__tenant_path_and_own_page__clears_the_token');
+
+$has_session = 0;
+my @TOKEN = (Accept => 'application/json', Authorization => 'goodtoken');
+is_deeply [logout_with(undef, '/logout', @TOKEN)], [200, 1], 'logout__api_client_with_a_token__clears_the_token';
+is_deeply [logout_with(undef, '/logout', @TOKEN, @SITE)], [403, 0],
+  'logout__token_and_another_site__is_refused_and_keeps_the_token';
+like $content_type, qr{^application/json}, 'logout__another_site_asking_for_json__answers_in_json';
+
+# as shipped, with the login form
+my @LOGIN = (POST => '/login', 'username=someone&password=secret',
+             'Content-Type' => 'application/x-www-form-urlencoded');
+is_deeply [send_with(undef, \@LOGIN, @CROSS)], [403, 0], 'login__as_shipped_and_another_site__is_refused';
+is scalar @warnings, 1, 'login__as_shipped_and_another_site__warns_once';
+is scalar @logins, 0, 'login__as_shipped_and_another_site__does_not_try_the_password';
+is((send_with(undef, \@LOGIN, Origin => "http://$HOST", Host => 'localhost:5000'))[0], 403,
+  'login__as_shipped_and_proxy_that_hides_the_host__is_refused');
+like $warnings[0], qr/X-Forwarded-Host/,
+  'login__as_shipped_and_proxy_that_hides_the_host__warning_says_what_to_pass_on';
+
+my %own = (
+  own_page => \@SAME,
+  own_page_without_https => [Origin => "http://$HOST"],
+  script_without_browser_headers => [],
+  https_and_changed_host => [@SAME, Host => 'localhost:5000'],
+);
+foreach my $case (sort keys %own) {
+  isnt((send_with(undef, \@LOGIN, @{ $own{$case} }))[0], 403, "login__as_shipped_and_${case}__is_not_refused");
+  is_deeply \@logins, ['someone'], "login__as_shipped_and_${case}__tries_the_password";
+}
+
+foreach my $request (\@FORM, [POST => '/t/netdisco/admin/macsuck', @FORM[2 .. 4]],
+                     [POST => '/t/netdisco/login', @LOGIN[2 .. 4]], [POST => '/password', ''],
+                     [POST => '/ajax/control/admin/acleditor/add', ''],
+                     [POST => '/t/netdisco/ajax/control/admin/acleditor/add', '']) {
+  is_deeply [send_with(undef, $request, @CROSS)], [403, 0],
+    "post_$request->[1]__as_shipped_and_another_site__is_refused";
+  is scalar @logins, 0, "post_$request->[1]__as_shipped_and_another_site__does_not_try_a_password";
+}
+# this looks like an API request to request_is_api
+my @JSON_LOGIN = (POST => '/login', 'username=someone&password=secret&return_url=/api/', @LOGIN[3, 4]);
+is_deeply [send_with(undef, \@JSON_LOGIN, @CROSS, Accept => 'application/json')], [403, 0],
+  'login__as_shipped_and_another_site_asking_for_json__is_refused';
+is scalar @logins, 0, 'login__as_shipped_and_another_site_asking_for_json__does_not_try_the_password';
+
+# the API takes no cookie then, only a token, which another site does not have
+foreach my $path ('/api/v1/queue/jobs', '/t/netdisco/api/v1/queue/jobs') {
+  my @request = (POST => $path, @API[2 .. 4]);
+  isnt((send_with(undef, \@request, @CROSS, Authorization => 'goodtoken'))[0], 403,
+    "post_${path}__as_shipped_with_a_token__is_not_refused");
+  is((send_with(undef, \@request, @CROSS))[0], 401, "post_${path}__as_shipped_without_a_token__needs_one");
+}
 is((send_with(undef, \@API, @CROSS, Authorization => 'goodtoken'))[1], 1,
   'api__as_shipped_with_a_token__queues_the_job');
 

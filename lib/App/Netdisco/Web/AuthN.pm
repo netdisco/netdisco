@@ -83,19 +83,28 @@ sub _cross_site_reason {
       _loggable($origin, 200), _loggable(join(', ', @own), 200);
 }
 
-# for the login page too, as that accepts the user that a proxy names
-hook 'before' => sub {
-    return if request->method =~ m/\A(?:GET|HEAD|OPTIONS)\z/ or not _login_is_delegated();
+# Halts a request that seems to come from another web site.
+sub _refuse_cross_site {
+    my $is_api = shift;
     my $reason = _cross_site_reason() or return;
 
     warning sprintf '%s %s was refused: %s', request->method,
       _loggable(request->path, 200), $reason;
     my $message = 'Refused, because the request seems to come from another web site.'
       . ' The log of netdisco-web has the reason.';
-    my $is_api = (request_is_api or _is_tenant_api());
     status 403;
     content_type($is_api ? 'application/json' : 'text/plain');
     return halt($is_api ? to_json { error => $message } : $message);
+}
+
+# for the login page too
+hook 'before' => sub {
+    return if request->method =~ m/\A(?:GET|HEAD|OPTIONS)\z/;
+    # without delegation the API accepts only a token. Match the path alone:
+    # request_is_api is also true for a login that asks for JSON
+    return if not _login_is_delegated()
+      and (index(request->path, uri_for('/api/')->path) == 0 or _is_tenant_api());
+    return _refuse_cross_site(request_is_api or _is_tenant_api());
 };
 
 # used only when it comes from a listed proxy
@@ -485,6 +494,9 @@ swagger_path {
 },
 get '/logout' => sub {
     my $api = ((request->accept and request->accept =~ m/(?:json|javascript)/) ? true : false);
+
+    # a GET, which the check for every other request leaves alone
+    _refuse_cross_site($api);
 
     # the before hook skips this path, so a token alone has made no session
     my $session_is_current = _session_is_current();

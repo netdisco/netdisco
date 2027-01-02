@@ -56,6 +56,8 @@
   * #1913 add dns.timeouts, and stop resolv.conf replacing the bulk DNS timeouts
   * macsuck: store every host behind a LAG that is known by one of its own ports
     (Extreme EXOS, VOSS, Nortel, Avaya), not only one of them
+  * Web: refuse a login, a logout and every change that another web site sends,
+    with every login method (logout reported by Kai Randles)
 
 2.123001 - 2026-12-27
 
