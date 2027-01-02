@@ -32,6 +32,8 @@ register_worker({ phase => 'main' }, sub {
     # nor reads this variable
     verify_SSL =>
       (($ENV{PERL_HTTP_TINY_SSL_INSECURE_BY_DEFAULT} || '') ne '1'),
+    # the request and its headers are for the configured url only
+    max_redirect => 0,
   );
 
   $action_conf->{'custom_headers'} ||= {};
@@ -73,6 +75,13 @@ register_worker({ phase => 'main' }, sub {
   if ($action_conf->{'ignore_failure'} or $response->{'success'}) {
     return Status->done(sprintf 'HTTP Hook: %s %s',
       $response->{'status'}, $response->{'reason'});
+  }
+  elsif ($response->{'status'} =~ m/^30[12378]$/) {
+    my $location = $response->{'headers'}->{'location'};
+    return Status->error(sprintf
+      'HTTP Hook: %s %s (redirect%s was not followed, correct the url of the hook)',
+      $response->{'status'}, $response->{'reason'},
+      (($location and not ref $location) ? " to $location" : ''));
   }
   else {
     return Status->error(sprintf 'HTTP Hook: %s %s (%s)',
