@@ -3,7 +3,7 @@ package App::Netdisco::Web::API::Queue;
 use Dancer ':syntax';
 use Dancer::Plugin::DBIC;
 use Dancer::Plugin::Swagger;
-use App::Netdisco::Util::JobAction 'action_is_refused';
+use App::Netdisco::Util::JobAction qw/action_is_refused without_hook_settings/;
 use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::JobQueue 'jq_insert';
@@ -130,7 +130,7 @@ swagger_path {
     rows     => (param('limit') || setting('jobs_qdepth') || 50),
   })->with_times->hri->all;
 
-  return to_json \@set;
+  return to_json [ without_hook_settings(@set) ];
 };
 
 swagger_path {

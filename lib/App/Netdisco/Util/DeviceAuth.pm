@@ -133,7 +133,8 @@ sub fixup_device_auth {
 =head2 device_auth_warnings
 
 Returns a message for each C<device_auth> entry which is limited only by
-properties that a device reports, such as C<vendor:cisco>.
+properties that a device reports, such as C<vendor:cisco>, and for each SNMPv3
+entry with C<priv> but no C<auth>, which is used without encryption.
 
 Groups made in the ACL Manager are not followed, because the database must not be
 read before the backend forks.
@@ -154,14 +155,19 @@ sub device_auth_warnings {
 
   foreach my $stanza (@{ setting('device_auth') || [] }) {
     ++$position;
+    my $entry = ($stanza->{tag} ? qq{entry with tag "$stanza->{tag}"} : "entry number $position");
+
+    push @messages, "device_auth $entry has priv but no auth, so SNMPv3 is used"
+      .' with neither encryption nor authentication. Add auth, with its pass and proto.'
+      if exists $stanza->{user} and exists $stanza->{priv} and not exists $stanza->{auth};
+
     my %reported = map {($_ => 1)} _reported_properties($stanza->{no}),
       (_needs_address($stanza->{only}) ? () : _reported_properties($stanza->{only}));
     next unless scalar keys %reported;
 
     push @messages, sprintf 'device_auth %s is limited by what a device reports about itself (%s),'
       .' which does not identify it. Limit the entry by address as well.',
-      ($stanza->{tag} ? qq{entry with tag "$stanza->{tag}"} : "entry number $position"),
-      join(', ', sort keys %reported);
+      $entry, join(', ', sort keys %reported);
   }
 
   return @messages;

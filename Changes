@@ -37,8 +37,22 @@
   * #1932 search for what was typed when pressing Enter in Find Anything
   * #1933 show the switch's name when searching for a node by NetBIOS name
   * #1934 open the right port from a link when the port is only a number
-  * SNMP: choose the device class with snmptimeout and snmpretries, so that a slow
-    device is not stored with a generic class
+  * #1918 statistics: count a wireless access point once, however many ports
+    it is seen on
+  * recognize Cisco C9120 and C9136 access points by their CDP platform
+  * discover: queue_neighbors: false also stops a discover::nexthopneighbors job
+    from queuing routing peers
+  * RANCID export: leave out a device whose name is not a host name or address,
+    and log it
+  * warn at startup about a device_auth entry for SNMPv3 with priv but no auth, as
+    its traffic is not encrypted
+  * Hooks: the http hook does not follow a redirect; the hook job fails and its log
+    names the new location
+  * Job Queue page and GET /api/v1/queue/jobs: do not list the settings of a hook
+    job; the result of an exec hook is still listed, without its command
+  * Backend: look for a running job only in the titles of the backend's own pollers
+  * #1935 choose the SNMP device class with snmptimeout and snmpretries, so that a
+    slow device is not stored with a generic class
 
 2.123001 - 2026-12-27
 

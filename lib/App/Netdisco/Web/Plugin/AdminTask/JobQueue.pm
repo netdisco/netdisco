@@ -7,6 +7,7 @@ use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::JobQueue qw/jq_log jq_delete/;
+use App::Netdisco::Util::JobAction 'without_hook_settings';
 
 register_admin_task({
   tag => 'jobqueue',
@@ -69,7 +70,7 @@ ajax '/ajax/content/admin/jobqueue' => require_role admin => sub {
       jq_stale => commify($jq_stale),
       jq_total => commify($jq_total),
 
-      results => [ jq_log ],
+      results => [ without_hook_settings(jq_log) ],
     }, { layout => undef };
 };
 

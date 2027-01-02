@@ -84,6 +84,7 @@ sub _is_disabled {
   my $device = shift;
   return (acl_matches($device, 'skip_neighbors')
           or not setting('discover_neighbors')
+          or not setting('queue_neighbors')
           or not setting('discover_routed_neighbors'));
 }
 

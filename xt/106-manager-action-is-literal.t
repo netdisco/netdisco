@@ -41,7 +41,7 @@ require App::Netdisco::Backend::Role::Manager;
   no warnings 'redefine';
   *Proc::ProcessTable::new = sub { bless {}, shift };
   *Proc::ProcessTable::table = sub {
-    [ map { bless { cmndline => $_ }, 'FakeProcess' } @running ];
+    [ map { bless { cmndline => $_, uid => $< }, 'FakeProcess' } @running ];
   };
 }
 

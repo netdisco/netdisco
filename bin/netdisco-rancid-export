@@ -41,6 +41,7 @@ use Dancer ':script';
 use Dancer::Plugin::DBIC 'schema';
 
 use App::Netdisco::Util::Permission 'acl_matches';
+use App::Netdisco::Util::DNS 'is_host_text';
 
 # silent exit unless explicitly requested
 exit(0) unless setting('use_legacy_rancidexport');
@@ -111,6 +112,10 @@ foreach my $group (keys %$list) {
     }
     if ($by_hostname->{$group}) {
       $name =~ s/$domain_suffix//;
+    }
+    if (not is_host_text($name)) {
+      warn sprintf "skipping %s: its name is not a host name or address\n", $dev->ip;
+      next;
     }
     printf ROUTER "%s$delimiter%s$delimiter%s\n", $name, $vendor,
       $dev->get_column( 'old' ) ? "down" : "up";
