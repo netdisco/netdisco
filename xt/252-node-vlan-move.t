@@ -76,6 +76,16 @@ package FakeSchema;
 sub new       { bless {}, $_[0] }
 sub resultset { $_[1] eq 'Manufacturer' ? 'FakeManufacturer' : $db->resultset($_[1]) }
 sub txn_do    { shift; $db->txn_do(@_) }
+sub storage   { $_[0] }
+sub dbh_do    { $_[1]->($_[0], 'FakeLock') }
+
+# the lock on the MAC, which SQLite does not have
+package FakeLock;
+sub do {
+  my (undef, @lock) = @_;
+  return $db->storage->sqlt_type ne 'PostgreSQL'
+    || $db->storage->dbh_do(sub { $_[1]->do(@lock) });
+}
 
 package FakeManufacturer;
 sub search { $_[0] }
@@ -289,6 +299,21 @@ sub case {
 }
 
 sub cases {
+
+  # two macsucks that stored one MAC on two switches at once could deadlock.
+  # netdisco-do -R is one transaction, too long to hold a lock for each MAC
+  case 'store__mac__locked_before_its_rows_change' => sub {
+    seed([$SW2, 'Gi1/1', '10', $HOST, 1]);
+    my @locks;
+    no warnings 'redefine';
+    local *FakeLock::do = sub {
+      push @locks, [@_[3, 4], state_of($SW2, 'Gi1/1', '10', $HOST)] };
+    macsuck_store(fwtable => { 10 => { 'Gi1/1' => { $HOST => 1 } } });
+    is_deeply \@locks, [[1730, $HOST, 'active']], 'one lock, before the archiving';
+    local $ENV{ND2_DB_ROLLBACK} = 1;
+    macsuck_store(fwtable => { 10 => { 'Gi1/1' => { $HOST => 1 } } });
+    is scalar @locks, 1, 'no lock with netdisco-do -R';
+  };
 
   case 'portMovedVlan__old_vlan_row__archived' => sub {
     seed([$SW, 'Gi1/1', '10', $HOST, 1]);
