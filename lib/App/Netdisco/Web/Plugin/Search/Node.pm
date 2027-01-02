@@ -269,7 +269,7 @@ sub _search_node {
                 $set = schema(vars->{'tenant'})->resultset('NodeIp')
                   ->with_times
                   ->search(
-                    {'manufacturer.company' => { -ilike => ''.sql_match($node)}, @times},
+                    {'manufacturer.company' => { -ilike => ''.sql_match($node)}, @active, @times},
                     {'prefetch' => 'manufacturer'},
                   )->with_router->with_l3_domain;
                 ++$have_rows if $set->has_rows;
