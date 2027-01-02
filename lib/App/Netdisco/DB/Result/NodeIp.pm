@@ -102,9 +102,11 @@ The JOIN is of type LEFT, in case there's no recorded router on this record.
 __PACKAGE__->belongs_to( router => 'App::Netdisco::DB::Result::Device',
   sub {
       my $args = shift;
+      # compared as inet, or a search with a LIMIT may read the JSON again for
+      # every device, as no index has the address as text
       return {
-        "host($args->{foreign_alias}.ip)" => { '=' =>
-          \q{(SELECT key FROM json_each_text(seen_on_router_last::json) ORDER BY value::timestamp DESC LIMIT 1)} },
+        "$args->{foreign_alias}.ip" => { '=' =>
+          \q{(SELECT key FROM json_each_text(seen_on_router_last::json) ORDER BY value::timestamp DESC LIMIT 1)::inet} },
       };
   },
   { join_type => 'LEFT' }
