@@ -44,6 +44,8 @@
     from queuing routing peers
   * RANCID export: leave out a device whose name is not a host name or address,
     and log it
+  * warn at startup about a device_auth entry for SNMPv3 with priv but no auth, as
+    its traffic is not encrypted
 
 2.123001 - 2026-12-27
 
