@@ -24,6 +24,8 @@ no warnings 'once'; # the glob overrides below are single-use by design
 # a 200 and a JSON Content-Type, which it took for success.
 
 use Test::More 0.88;
+# this checkout's templates, not those of an installed release
+use Test::File::ShareDir::Dist { 'App-Netdisco' => 'share/' };
 use App::Netdisco;
 use App::Netdisco::Web;
 # loaded now so that its subs exist to be replaced; the auth plugin would
@@ -91,5 +93,40 @@ my $web = fresh_request(GET => '/ajax/content/admin/snapshot_get', { headers => 
   'X-REMOTE_USER' => 'webuser' ] });
 is $web->status, 302, 'a browser without the role is still redirected';
 like $web->header('Location'), qr{/login/denied}, 'to the denied page';
+
+# The denied page is the home page for someone signed in, and it used to say
+# nothing, so a link sent by an admin looked broken.
+my $SORRY = qr{you do not have permission to see that page};
+my @signed_in = ('X-REMOTE_USER' => 'webuser');
+my $to = $web->header('Location');
+$to =~ s{^https?://[^/]+}{};
+
+my $denied = fresh_request(GET => $to, { headers => [@signed_in] });
+is $denied->status, 200, 'the denied page is shown';
+like $denied->content, $SORRY, 'and says that permission is what was missing';
+unlike $denied->content, qr{snapshot_get}, 'without naming what was asked for';
+unlike $denied->content, qr{name="password"}, 'or asking for a login';
+
+foreach my $path ('/', '/login') {
+  my $home = fresh_request(GET => $path, { headers => [@signed_in] });
+  unlike $home->content, $SORRY, "$path says nothing of the kind";
+}
+
+# a pane refused while its page is open (the role was taken away since) sends
+# the browser to the same place
+my $pane = fresh_request(GET => $to, { headers => [ @signed_in,
+  'HX-Request' => 'true', 'HX-Current-URL' => 'http://netdisco.example/admin/users' ] });
+is $pane->status, 401, 'a refused pane is still unauthorized';
+like $pane->header('HX-Redirect'), qr{^/login/denied\?return_url=.*admin%2Fusers},
+  'and takes the browser to the page that says why';
+
+# under a tenant's own address the redirect carries the prefix
+{
+  my $tags = setting('tenant_tags');
+  set tenant_tags => ['netdisco', 'other'];
+  my $tenant = fresh_request(GET => '/t/other/login/denied', { headers => [@signed_in] });
+  like $tenant->content, $SORRY, 'the same for a tenant';
+  set tenant_tags => $tags;
+}
 
 done_testing;
