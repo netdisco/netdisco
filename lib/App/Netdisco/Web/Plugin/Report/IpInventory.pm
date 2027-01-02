@@ -8,7 +8,6 @@ use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::DNS 'is_address_text';
 use App::Netdisco::Util::L3Domain qw/results_span_domains label_rows_by_domain/;
 use NetAddr::IP::Lite ':lower';
-use POSIX qw/strftime/;
 
 register_report(
     {   category     => 'IP',
@@ -22,8 +21,7 @@ register_report(
             required => 1,
           },
           daterange => {
-            description => 'Date range to search',
-            default => ('1970-01-01 to '. strftime('%Y-%m-%d', gmtime)),
+            description => 'Date range to search, "YYYY-MM-DD to YYYY-MM-DD" (default all dates)',
           },
           age_invert => {
             description => 'Results should NOT be within daterange',
@@ -55,8 +53,8 @@ get '/ajax/content/report/ipinventory' => require_login sub {
 
     my $agenot = param('age_invert') || '0';
 
-    my $daterange = param('daterange')
-      || ('1970-01-01 to '. strftime('%Y-%m-%d', gmtime));
+    # no clock here: the web server's date can be behind the database's
+    my $daterange = param('daterange') || '1970-01-01 to 9999-12-31';
     my ( $start, $end ) = $daterange =~ /(\d+-\d+-\d+)/gmx;
 
     my $limit = param('limit') || 256;

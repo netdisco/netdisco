@@ -4,8 +4,6 @@ use base 'App::Netdisco::DB::ResultSet';
 use strict;
 use warnings;
 
-use NetAddr::IP::Lite;
-
 my $AGE = q/replace( date_trunc( 'minute', age( LOCALTIMESTAMP, %s ) ) ::text, 'mon', 'month') AS age/;
 
 # looked up only for the rows returned, not for every candidate row
@@ -40,12 +38,12 @@ sub resolve_alias {
 
 Returns the IP Inventory report rows for C<$subnet> (a L<NetAddr::IP::Lite>):
 device interface addresses, node ARP and IPv6 neighbor cache entries, and
-NetBIOS entries, one row per IP in each L3 domain, plus every unused address in
-the subnet when C<never> is set. Each row's C<vrf> is its domain's name; NetBIOS
-entries are in the default domain, an unused address is in the domain of each
-stored subnet holding it (the default domain when none does), and a row whose
-VRF name gives no single domain is left out. The query starts from C<device_ip>
-and unions the node tables onto it, which is why it lives in this class.
+NetBIOS entries, one row per IP in each L3 domain, plus, for IPv4, every unused
+address in the subnet when C<never> is set. Each row's C<vrf> is its domain's
+name; NetBIOS entries are in the default domain, an unused address is in the
+domain of each stored subnet holding it (the default domain when none does), and
+a row whose VRF name gives no single domain is left out. The query starts from
+C<device_ip> and unions the node tables onto it, which is why it lives in this class.
 
 Options: C<never>, C<age_invert>, C<limit>, and C<start> with C<end> (timestamps
 as C<YYYY-MM-DD HH:MM:SS>). For an IP with several rows the device's own
@@ -98,8 +96,8 @@ sub ip_inventory {
 
   my $union = $devices->union_all([ $node_ips, $netbios ]);
 
-  if ($opts->{never}) {
-    $subnet = NetAddr::IP::Lite->new('0.0.0.0/32') if ($subnet->bits ne 32);
+  # unused addresses are listed for IPv4 only
+  if ($opts->{never} and $subnet->bits == 32) {
     my $unused = _named_vrf_subnet_overlaps($schema, $subnet)
       ? $schema->resultset('Virtual::CidrIpsByDomain')->search_rs(undef, {
           bind    => [ $subnet->cidr ],
@@ -139,7 +137,8 @@ sub ip_inventory {
                              time_last => { '<=', $opts->{end} } ] ] };
   }
 
-  my $order = [ {-desc => 'age'}, {-asc => 'ip'}, {-asc => 'domain'} ];
+  # age is text, in which "9 days" sorts after "2 years"
+  my $order = [ \'time_last ASC NULLS FIRST', {-asc => 'ip'}, {-asc => 'domain'} ];
   my $limited = $union->search_rs($when, { from => { me => $one_per_ip } })
                       ->order_by($order)->limit($opts->{limit} || 256);
 

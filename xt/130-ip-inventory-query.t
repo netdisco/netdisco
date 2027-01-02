@@ -63,6 +63,13 @@ subtest 'ip_inventory__vendor__is_looked_up_after_the_limit' => sub {
   like($inner, qr/LIMIT \?/, 'the limit is applied below the vendor lookup');
 };
 
+subtest 'ip_inventory__limit__keeps_the_oldest_rows' => sub {
+  # age is text, so ordered by it the limit kept "9 days" and cut "2 years"
+  like($sql, qr/ORDER BY time_last ASC NULLS FIRST, ip ASC, domain ASC\s+LIMIT \?/,
+    'the limit is applied in order of time, never-seen addresses first');
+  unlike($sql, qr/ORDER BY age\b/, 'and nothing is ordered by the text');
+};
+
 subtest 'ip_inventory__distinct_on__ranks_real_rows_above_generated_then_recency' => sub {
   # a generated never-seen row (active and node both false) must lose to any
   # real binding, even an inactive one, or a seen address reads as never seen
@@ -114,6 +121,15 @@ subtest 'ip_inventory__never_no_named_subnet_overlaps__uses_default_only_form' =
   unlike($default_sql, qr/WITH addr AS|FROM subnets\b/, 'no stored subnet is read');
   my $all = () = $default_sql =~ /\bUNION ALL\b/g;
   is($all, 3, 'still four branches');
+};
+
+subtest 'ip_inventory__never_with_ipv6_prefix__is_the_report_without_never' => sub {
+  # the prefix was replaced by 0.0.0.0/32, which the addresses in use were then
+  # looked for in as well, so the report came back empty
+  my ($never, $plain) = map { ${ $schema->resultset('DeviceIp')->ip_inventory(
+    NetAddr::IP::Lite->new('2001:db8::/64'), { never => $_ })->as_query } } 1, 0;
+  is_deeply($never, $plain, 'the same query, for the same prefix');
+  ok((grep { ref $_ and $_->[1] eq '2001:db8:0:0:0:0:0:0/64' } @$never), 'which is the one asked for');
 };
 
 subtest 'ip_inventory__age_invert__keeps_rows_outside_the_range' => sub {
