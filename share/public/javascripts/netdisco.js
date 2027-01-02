@@ -637,7 +637,7 @@ document.addEventListener('DOMContentLoaded', function() {
   var sidebarToggleIn = document.getElementById('nd_sidebar-toggle-img-in');
   if (sidebarToggleIn) {
     sidebarToggleIn.addEventListener('click', function () {
-      document.querySelectorAll('.nd_sidebar').forEach(function (el) { el.style.display = 'none' });
+      hideWithTooltip('.nd_sidebar');
       // netdisco.css sets #nd_sidebar-toggle-img-out { display: none }; the
       // icon is an <i>, whose own default display is inline.
       var toggleOut = document.getElementById('nd_sidebar-toggle-img-out');
@@ -649,7 +649,7 @@ document.addEventListener('DOMContentLoaded', function() {
   var sidebarToggleOut = document.getElementById('nd_sidebar-toggle-img-out');
   if (sidebarToggleOut) {
     sidebarToggleOut.addEventListener('click', function () {
-      sidebarToggleOut.style.display = 'none';
+      hideWithTooltip(sidebarToggleOut);
       document.querySelectorAll('.content').forEach(function (el) { el.style.marginRight = '215px' });
       document.querySelectorAll('.nd_sidebar').forEach(function (el) { el.style.display = '' });
       var anyPinned = Array.prototype.some.call(document.querySelectorAll('.nd_sidebar'), function (el) {

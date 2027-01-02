@@ -164,12 +164,27 @@ for (const [name, act, title] of [
   }
 }
 
+// The rule below reads one line at a time, so it cannot see an icon that is
+// hidden through a variable. This runs the sidebar icons' own click handlers.
+test('sidebarIcons__when_tapped__are_put_away_by_the_helper', () => {
+  const handlers = source.slice(source.indexOf('var sidebarToggleIn ='), source.indexOf('// could not get twitter bootstrap tabs'));
+  const icons = {};
+  const hidden = [];
+  const byId = (id) => (icons[id] ||= { id, style: {}, addEventListener: (type, fn) => { icons[id].tap = fn } });
+  // eslint-disable-next-line no-new-func
+  new Function('document', 'window', 'hideWithTooltip', 'sidebar_hidden', handlers)(
+    { getElementById: byId, querySelectorAll: () => [] }, { scrollTo() {} }, (what) => hidden.push(what.id || what));
+  icons['nd_sidebar-toggle-img-in'].tap();
+  icons['nd_sidebar-toggle-img-out'].tap();
+  assert.deepStrictEqual(hidden, ['.nd_sidebar', 'nd_sidebar-toggle-img-out']);
+});
+
 // --- the rule --------------------------------------------------------------
 //
 // A helper only two call sites use fixes only two call sites. This reads the
 // templates for every element carrying rel="tooltip", adds the elements that
 // CONTAIN one (hiding a wrapper hides its children), and then refuses a bare
-// .hide() naming any of them.
+// .hide() or display = 'none' naming any of them.
 //
 // Scoped to ids and nd_ prefixed classes. Bootstrap utility classes such as
 // form-control also appear on tooltip carriers, and matching those would flag
@@ -245,7 +260,7 @@ test('ourJavaScript__hiding_anything_that_can_show_a_tooltip__uses_the_helper', 
   for (const file of ourScripts()) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, i) => {
-      if (!line.includes('.hide()') || line.includes('hideWithTooltip')) return;
+      if (!/\.hide\(\)|\.style\.display\s*=\s*['"]none['"]/.test(line) || line.includes('hideWithTooltip')) return;
       const literals = [...line.matchAll(/(['"])([^'"]+)\1/g)].map((m) => m[2]);
       for (const sel of risky.keys()) {
         if (literals.some((lit) => lit.includes(sel))) {
