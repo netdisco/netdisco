@@ -33,6 +33,7 @@
   * #1926 don't give a LAG master the wrong neighbor
   * #1931 open the right port from Netdisco's own links when "Not" is saved
   * #1927 let the Back button leave a report
+  * #1865 discover: decide the uptime wrap once and apply it to every port
 
 2.123001 - 2026-12-27
 
