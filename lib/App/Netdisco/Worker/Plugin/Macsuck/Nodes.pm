@@ -21,6 +21,11 @@ use Regexp::Common 'net';
 use NetAddr::MAC ();
 use List::MoreUtils ();
 
+# two macsucks that store one MAC on different switches each archive the row
+# the other is writing, and deadlock, so store_node first takes this class
+# keyed by its MAC. Class 1728 guards ARP entries: see App::Netdisco::Util::Node
+my $NODE_LOCK_CLASS = 1730;
+
 register_worker({ phase => 'early',
   title => 'prepare common data' }, sub {
 
@@ -327,6 +332,13 @@ sub store_node {
       { rows => 1, columns => 'base' })->first;
 
   schema('netdisco')->txn_do(sub {
+    # not with netdisco-do -R, which runs the whole job in one transaction: it
+    # would keep a lock for every MAC and fill PostgreSQL's lock table
+    schema('netdisco')->storage->dbh_do(sub {
+      my (undef, $dbh) = @_;
+      $dbh->do('SELECT pg_advisory_xact_lock(?, hashtext(?::macaddr::text))',
+        undef, $NODE_LOCK_CLASS, $mac);
+    }) unless $ENV{ND2_DB_ROLLBACK};
     my $nodes = schema('netdisco')->resultset('Node');
 
     my @moved = ({
