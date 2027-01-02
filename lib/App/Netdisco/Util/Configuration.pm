@@ -13,6 +13,7 @@ our @EXPORT_OK = qw/
   split_params_to_config
   snmp_charset_maps
   read_false_words_as_false
+  dns_timeouts
 /;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
@@ -258,6 +259,26 @@ sub read_false_words_as_false {
   }
 
   return @changed;
+}
+
+=head2 dns_timeouts( $raw )
+
+Returns the C<timeouts> entry of the C<dns> setting as a list reference, from
+a number of seconds or a list of them. Returns undef when it is empty or holds
+anything but numbers above zero.
+
+=cut
+
+sub dns_timeouts {
+  my $raw = shift;
+  my @timeouts = (ref [] eq ref $raw) ? @$raw : ($raw);
+
+  foreach my $timeout (@timeouts) {
+      return undef unless defined $timeout and not ref $timeout
+        and $timeout =~ m/^[0-9]+(?:\.[0-9]+)?$/ and $timeout > 0;
+  }
+
+  return scalar @timeouts ? \@timeouts : undef;
 }
 
 true;

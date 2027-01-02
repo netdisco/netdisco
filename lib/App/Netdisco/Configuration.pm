@@ -2,7 +2,7 @@ package App::Netdisco::Configuration;
 
 use App::Netdisco::Environment;
 use App::Netdisco::Util::DeviceAuth ();
-use App::Netdisco::Util::Configuration qw/parse_params_to_config read_false_words_as_false/;
+use App::Netdisco::Util::Configuration qw/parse_params_to_config read_false_words_as_false dns_timeouts/;
 use Dancer ':script';
 
 use Try::Tiny;
@@ -230,6 +230,10 @@ setting('dns')->{no} ||= ['fe80::/64','169.254.0.0/16'];
 $ENV{'PERL_ANYEVENT_MAX_OUTSTANDING_DNS'}
   = setting('dns')->{max_outstanding} || 50;
 $ENV{'PERL_ANYEVENT_HOSTS'} = setting('dns')->{hosts_file};
+
+warning 'config: "timeouts" in "dns" must be a list of seconds above zero, such'
+  .' as [2, 5, 5]. Using the default of [2, 5, 5].'
+  if defined setting('dns')->{timeouts} and not dns_timeouts(setting('dns')->{timeouts});
 
 # load /etc/hosts
 setting('dns')->{'ETCHOSTS'} = {};

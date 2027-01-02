@@ -118,10 +118,12 @@ device_auth:
 # ```````````````````````````````````````````````````````````````````````
 #neighbor_queue_limit: 500
 
-# number of parallel DNS queries for node names
-# `````````````````````````````````````````````
+# number of parallel DNS queries for device and node names, and the seconds to
+# wait for a reply on each try
+# ```````````````````````````````````````````````````````````````````````````
 #dns:
 #  max_outstanding: 50
+#  timeouts: [2, 5, 5]
 
 # character sets to try when a device's SNMP text is not UTF-8, such as
 # GBK names on some H3C and Huawei devices. keys are ACLs. limit a charset

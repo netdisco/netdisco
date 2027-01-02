@@ -30,7 +30,7 @@ config->{dns} = { no => [], ETCHOSTS => {} };
   package OneSecondResolver;
   sub new { return bless {}, shift }
   sub timeout { }
-  sub os_config { }
+  sub wait_for_slot { $_[1]->($_[0]) }
   sub resolve {
     my $callback = pop;
     pipe my $reader, my $writer or die "pipe: $!";

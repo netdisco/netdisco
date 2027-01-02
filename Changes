@@ -53,6 +53,7 @@
   * Backend: look for a running job only in the titles of the backend's own pollers
   * #1935 choose the SNMP device class with snmptimeout and snmpretries, so that a
     slow device is not stored with a generic class
+  * #1913 add dns.timeouts, and stop resolv.conf replacing the bulk DNS timeouts
 
 2.123001 - 2026-12-27
 
