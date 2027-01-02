@@ -1,3 +1,20 @@
+2.124001 - tbd
+
+  [ENHANCEMENTS]
+
+  * #1947 say so when someone opens a page they don't have the role for
+  * #1949 fold the top bar into a menu when the window is narrow
+
+  [BUG FIXES]
+
+  * #1945 archive a node's VLAN 0 entry once it's seen in a real VLAN
+  * #1946 don't ask for plugin JavaScript and CSS on the login page
+  * #1950 don't throw when a tooltip is removed while it fades out
+  * #1951 fix wrong and empty columns in three report CSVs, and add Broadcast to
+    the SSID Inventory CSV
+  * #1952 copy an API token over plain HTTP, and only say Copied once it is
+  * #1953 keep a report option set to 0 or cleared after a reload
+
 2.124000 - 2027-01-02
 
   [NEW FEATURES]
