@@ -13,6 +13,10 @@
 # status 'queued' and gets that backend (jq_lock), and that is what /metrics
 # counts as running. The database is faked with rows in memory; the route,
 # its role check and its counting are the real ones.
+#
+# A backend that died and did not come back leaves its jobs in that state too,
+# until they expire, and they all counted as running. The Job Queue page takes
+# away those started longer ago than jobs_stale_after, and so does the route.
 
 use strict;
 use warnings;
@@ -103,11 +107,15 @@ subtest 'workerQueues__tasks_that_make_no_sense__are_still_no_workers' => sub {
 };
 
 # the admin table, as backends leave it: one job waiting, two taken by a
-# backend, and finished ones
+# backend, three left by one that died, and finished ones. started is how many
+# seconds ago.
 my @rows = (
   { status => 'queued', backend => undef },
-  { status => 'queued', backend => 'nd-1' },
-  { status => 'queued', backend => 'nd-2' },
+  { status => 'queued', backend => 'nd-1', started => 5 },
+  { status => 'queued', backend => 'nd-2', started => setting('jobs_stale_after') - 1 },
+  { status => 'queued', backend => 'dead', started => setting('jobs_stale_after') },
+  { status => 'queued', backend => 'dead', started => 86400 },
+  { status => 'queued', backend => 'dead', started => 86400 * 13 },
   { status => 'done',   backend => 'nd-1' },
   { status => 'error',  backend => 'nd-1' },
   { status => 'info',   backend => 'nd-1' },
@@ -128,6 +136,11 @@ sub matches {
       return 0 unless defined $row->{$col};
     }
     elsif (not defined $want) { return 0 if defined $row->{$col} }
+    elsif ($col eq 'started') {
+      my ($sql, $seconds) = @{ $$want };
+      die "cannot fake $sql" unless $sql eq '> (LOCALTIMESTAMP - ?::interval)';
+      return 0 unless defined $row->{started} and $row->{started} < $seconds;
+    }
     elsif (ref $want) { next } # the since filter, on finished
     else { return 0 unless defined $row->{$col} and $row->{$col} eq $want }
   }
@@ -165,8 +178,8 @@ subtest 'queueStatus__jobs_a_backend_has_taken__are_counted_as_running' => sub {
   my $body = $res->content; $body = do { local $/; <$body> } if ref $body;
   my $status = JSON::PP::decode_json($body);
 
-  is $status->{running}, 2, 'running counts the jobs booked to a backend';
-  is $status->{queued},  3, 'queued is unchanged, as /metrics counts it';
+  is $status->{running}, 2, 'running counts the jobs booked to a backend, and no stale ones';
+  is $status->{queued},  6, 'queued is unchanged, as /metrics counts it';
   is $status->{done},    1, 'done is unchanged';
   is $status->{failed},  1, 'failed is unchanged';
 };
