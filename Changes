@@ -17,6 +17,10 @@
   * #1952 copy an API token over plain HTTP, and only say Copied once it is
   * #1953 keep a report option set to 0 or cleared after a reload
   * #1955 keep an = in a port name, location or contact that is set by a job
+  * #1956 let NETDISCO_WORKERS_TASKS be set to AUTO. Left blank, it now counts as
+    not set; use 0 for a backend with no workers
+  * #1957 API: do not count a dead backend's jobs as running in
+    GET /api/v1/queue/status
 
 2.124000 - 2027-01-02
 
