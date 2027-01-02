@@ -3,6 +3,7 @@ package App::Netdisco::Configuration;
 use App::Netdisco::Environment;
 use App::Netdisco::Util::DeviceAuth ();
 use App::Netdisco::Util::Configuration qw/parse_params_to_config read_false_words_as_false dns_timeouts/;
+use App::Netdisco::Util::MCE 'parse_max_workers';
 use Dancer ':script';
 
 use Try::Tiny;
@@ -441,11 +442,12 @@ if (exists setting('workers')->{interactives}
 }
 
 # allow container orchestrators to pin worker count via env (e.g. scheduler pod sets this to 0)
-if (exists $ENV{NETDISCO_WORKERS_TASKS}) {
-  setting('workers')->{tasks} = int($ENV{NETDISCO_WORKERS_TASKS});
+# it takes what workers.tasks does, so AUTO too. left empty, it is not set.
+if (($ENV{NETDISCO_WORKERS_TASKS} // '') =~ m/\S/) {
+  setting('workers')->{tasks} = int(parse_max_workers($ENV{NETDISCO_WORKERS_TASKS}));
 
   # a pod pinned to no workers must not start the reserved ones either
-  delete setting('workers')->{queues} if not setting('workers')->{tasks};
+  delete setting('workers')->{queues} if setting('workers')->{tasks} < 1;
 }
 
 # moved the timeout setting
