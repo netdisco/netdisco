@@ -34,6 +34,8 @@
   * #1931 open the right port from Netdisco's own links when "Not" is saved
   * #1927 let the Back button leave a report
   * #1865 discover: decide the uptime wrap once and apply it to every port
+  * #1933 show the switch's name when searching for a node by NetBIOS name
+  * #1934 open the right port from a link when the port is only a number
 
 2.123001 - 2026-12-27
 
