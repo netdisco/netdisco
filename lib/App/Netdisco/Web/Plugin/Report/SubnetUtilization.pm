@@ -6,7 +6,6 @@ use Dancer::Plugin::Auth::Extensible;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::L3Domain 'results_span_domains';
-use POSIX qw/strftime/;
 
 register_report({
   category     => 'IP',
@@ -20,8 +19,7 @@ register_report({
       default => '0.0.0.0/32',
     },
     daterange => {
-      description => 'Date range to search',
-      default => ('1970-01-01 to '. strftime('%Y-%m-%d', gmtime)),
+      description => 'Date range to search, "YYYY-MM-DD to YYYY-MM-DD" (default all dates)',
     },
     age_invert => {
       description => 'Results should NOT be within daterange',
@@ -35,8 +33,8 @@ get '/ajax/content/report/subnets' => require_login sub {
     my $subnet = param('subnet') || '0.0.0.0/32';
     my $agenot = param('age_invert') || '0';
 
-    my $daterange = param('daterange')
-      || ('1970-01-01 to '. strftime('%Y-%m-%d', gmtime));
+    # no clock here: the web server's date can be behind the database's
+    my $daterange = param('daterange') || '1970-01-01 to 9999-12-31';
     my ( $start, $end ) = $daterange =~ /(\d+-\d+-\d+)/gmx;
     $start = $start . ' 00:00:00';
     $end   = $end . ' 23:59:59';

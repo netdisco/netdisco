@@ -7,7 +7,6 @@ use Dancer::Plugin::Auth::Extensible;
 use NetAddr::IP::Lite ':lower';
 use Regexp::Common 'net';
 use NetAddr::MAC ();
-use POSIX qw/strftime/;
 
 use App::Netdisco::Web::Plugin;
 use App::Netdisco::Util::DNS 'ipv4_from_hostname';
@@ -48,8 +47,7 @@ register_search_tab({
         default => 'false',
       },
       daterange => {
-        description => 'Date Range in format "YYYY-MM-DD to YYYY-MM-DD"',
-        default => ('1970-01-01 to '. strftime('%Y-%m-%d', gmtime)),
+        description => 'Date Range in format "YYYY-MM-DD to YYYY-MM-DD" (default all dates)',
       },
       age_invert => {
         description => 'Results should NOT be within daterange',

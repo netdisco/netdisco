@@ -15,7 +15,7 @@
   <tbody>
     [% FOREACH row IN results %]
     <tr>
-      <td class="nd_center-cell"><a href="[% uri_for('/report/ipinventory') | none %]?subnet=[% row.subnet | uri %]&daterange=[% params.daterange | uri %]&age_invert=[% params.age_invert | uri %]&limit=[% row.subnet_size | uri %]">
+      <td class="nd_center-cell"><a href="[% uri_for('/report/ipinventory') | none %]?subnet=[% row.subnet | uri %]&daterange=[% params.daterange | uri %]&age_invert=[% params.age_invert | uri %]&limit=[% (row.subnet_size > 8192 ? 8192 : row.subnet_size) | uri %]">
                [% row.subnet | html_entity %]</a></td>
       [% IF multi_domain %]
       <td class="nd_center-cell">[% (row.vrf == '' ? 'default' : row.vrf) | html_entity %]</td>
