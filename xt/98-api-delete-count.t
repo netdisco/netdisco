@@ -25,10 +25,13 @@ sub new      { return bless { username => $_[1] }, $_[0] }
 sub username { return $_[0]->{username} }
 
 package FakeRS;
-our $ROWS;
+our ($ROWS, @ASKED);
 sub new    { return bless {}, $_[0] }
-sub search { return $_[0] }
+sub search { push @ASKED, $_[1]; return $_[0] }
 sub find   { return bless {}, 'FakeDevice' }
+sub with_times { return $_[0] }
+sub hri    { return $_[0] }
+sub all    { return () }
 sub delete { return $ROWS }
 
 package FakeSchema;
@@ -59,6 +62,20 @@ foreach my $path ('/api/v1/queue/jobs', '/api/v1/object/device/192.0.2.1/jobs') 
     is $data->{deleted}, $case->[1], "and counts $case->[1] when DBI says $case->[0]";
     like $res->content, qr/"deleted"\s*:\s*\Q$case->[1]\E\s*[,}]/,
       'as a JSON number, not a string';
+  }
+}
+
+# 0 is false in Perl, so a filter on a port called 0 listed or deleted the jobs
+# of every port
+foreach my $route ([ GET => '/api/v1/queue/jobs' ], [ DELETE => '/api/v1/queue/jobs' ],
+                   [ DELETE => '/api/v1/object/device/192.0.2.1/jobs' ]) {
+  my ($method, $path) = @$route;
+  foreach my $case ([ '0', '0' ], [ '', undef ]) {
+    local $FakeRS::ROWS = 1;
+    @FakeRS::ASKED = ();
+    fresh_request($method => "$path?port=$case->[0]", { headers => [
+      'Authorization' => 'token', 'Accept' => 'application/json' ] });
+    is $FakeRS::ASKED[0]{port}, $case->[1], "$method $path with port '$case->[0]'";
   }
 }
 

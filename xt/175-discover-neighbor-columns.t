@@ -439,6 +439,14 @@ subtest 'neighbors__physical_lag_master__same_result_in_either_order' => sub {
   is $master->[2]{remote_id}, 'core1',      'and its remote_id';
 };
 
+subtest 'neighbors__port_called_0__has_its_neighbor_and_leads_its_lag' => sub {
+  run_neighbors(%xos_lag, more_ports => ['0', '1'],
+    port_cols => { '0' => { is_master => 1, slave_of => '0' }, '1' => { slave_of => '0' } },
+    snmp => { %{ xos_snmp('1.1053.1', '1.1054.1') }, interfaces => { 1053 => '0', 1054 => '1' } });
+  is last_write_to('0')->[2]{remote_ip}, '192.0.2.30', 'its own, not that of its member';
+  is last_write_to('1')->[2]{remote_ip}, '192.0.2.20', 'the member keeps its neighbor';
+};
+
 subtest 'neighbors__physical_lag_master_link_down__filled_from_member' => sub {
   # with no entry of its own, the master still takes its member's neighbor,
   # as XOS reports the LAG's MACs on the master port

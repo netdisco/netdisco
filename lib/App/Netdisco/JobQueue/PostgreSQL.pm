@@ -387,7 +387,7 @@ sub jq_insert {
             unless $device and $device->in_storage;
           my $device_ip = $device->ip;
 
-          if ($spec->{port}) {
+          if (length($spec->{port} // '')) { # a port can be named 0
               $row = schema(vars->{'tenant'})->resultset('DevicePort')
                                              # always plain text
                                              ->find({ port => "$spec->{port}", ip => "$device_ip" });

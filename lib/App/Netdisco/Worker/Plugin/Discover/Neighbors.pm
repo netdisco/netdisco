@@ -196,7 +196,7 @@ sub store_neighbors {
       }
 
       # WRT #475 this is SAFE because we check against known ports below
-      my $port = $interfaces->{ $c_if->{$entry} } or next NEIGHBOR;
+      my $port = $interfaces->{ $c_if->{$entry} } // next NEIGHBOR;
       my $portrow = $device_ports->{$port};
 
       if (!defined $portrow) {
@@ -387,7 +387,7 @@ sub store_neighbors {
       # A physical master can have a neighbor that could not be stored above, or
       # that a cut-short walk missed, so its member's would be the wrong cable.
       # Once stored, later short walks would keep it.
-      if ($master and ($master->slave_of || '') eq $master->port
+      if ($master and ($master->slave_of // '') eq $master->port
           and ($has_entry{ $master->port } or scalar @$incomplete)) {
           debug sprintf ' [%s] neigh - LAG master %s is not filled from member %s, as it may have its own neighbor',
             $device->ip, $master->port, $portrow->port;
@@ -398,7 +398,7 @@ sub store_neighbors {
       # whose slave_of is itself is still a master
       if ($peer_device and $peer_device->in_storage and $master
           and not ($portrow->is_master
-            or ($master->slave_of || $master->port) ne $master->port)) {
+            or ($master->slave_of // $master->port) ne $master->port)) {
 
           my $peer_port = schema('netdisco')->resultset('DevicePort')->single({
             ip   => $peer_device->ip,

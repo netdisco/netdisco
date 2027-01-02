@@ -40,8 +40,8 @@ sub _sanity_ok {
     my $dev2 = NetAddr::IP::Lite->new(param('dev2'));
     return 0 unless ($dev2 and $dev2->addr ne '0.0.0.0');
 
-    return 0 unless param('port1');
-    return 0 unless param('port2');
+    return 0 unless length(param('port1') // '');
+    return 0 unless length(param('port2') // '');
 
     return 0 if
       (($dev1->addr eq $dev2->addr) and (param('port1') eq param('port2')));

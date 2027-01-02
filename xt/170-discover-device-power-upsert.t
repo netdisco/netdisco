@@ -115,7 +115,7 @@ sub run_power {
   local *App::Netdisco::Worker::Plugin::Discover::PortPower::warning
     = sub { push @warnings, @_ };
   local *App::Netdisco::DB::Result::Device::ports
-    = sub { return FakeRows->new(map { bless { port => $_ }, 'FakePort' } 'Gi1/1', 'Gi1/2') };
+    = sub { return FakeRows->new(map { bless { port => $_ }, 'FakePort' } 'Gi1/1', 'Gi1/2', '0') };
   local *App::Netdisco::DB::Result::Device::power_modules
     = sub { push @module_reads, 1; return FakeRows->new };
   local *App::Netdisco::DB::Upsert::upsert = sub {
@@ -180,6 +180,12 @@ subtest 'port_power__normal_run__upserts_and_removes_unseen' => sub {
   is scalar @removed, 1, 'one removal';
   is_deeply $removed[0][1], { ip => '192.0.2.1' };
   is_deeply $removed[0][2], [ { port => 'Gi1/1' }, { port => 'Gi1/2' } ];
+};
+
+subtest 'port_power__port_called_0__has_its_power' => sub {
+  run_power(interfaces => { 1 => '0' });
+  my ($call) = port_upserts();
+  is_deeply [ map { $_->{port} } @{ $call->[1] || [] } ], ['0'];
 };
 
 subtest 'port_power__duplicate_port_entries__first_entry_wins' => sub {

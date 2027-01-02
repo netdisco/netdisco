@@ -67,6 +67,15 @@ subtest 'addJob__a_permitted_action__still_reaches_the_queue' => sub {
   is $queued[0][0]{action}, 'discover', 'and carries its own action';
 };
 
+# without its port a job would be for the whole device
+subtest 'addJob__a_port_called_0__is_queued_with_the_job' => sub {
+  foreach my $case ([ '0', '0' ], [ '', undef ]) {
+    @queued = ();
+    eval { App::Netdisco::Web::AdminTask::add_job('expirenodes', undef, undef, $case->[0]) };
+    is $queued[0][0]{port}, $case->[1], "port '$case->[0]'";
+  }
+};
+
 subtest 'apiQueue__the_refusal__is_applied_before_the_insert' => sub {
   # an import satisfies a search for either sub name on its own, so both of
   # these look for the call rather than the symbol

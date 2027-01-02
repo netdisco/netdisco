@@ -99,7 +99,7 @@ sub run_properties {
   delete @{ vars() }{qw/device_changed new_device device_ports hook_data timestamp incomplete_walks/};
   @upserts = @removals = @retired = @pae_calls = @warnings = ();
   vars->{'device_ports'} = $port_cache
-    = { map { ($_ => bless { port => $_ }, 'FakePort') } ("Gi0/1", "Gi0/2", "Gi0/5") };
+    = { map { ($_ => bless { port => $_ }, 'FakePort') } ("Gi0/1", "Gi0/2", "Gi0/5", "0") };
 
   my $device = App::Netdisco::DB->resultset('Device')->new_result({ %device_cols });
   $device->in_storage(1);
@@ -169,6 +169,15 @@ subtest 'port_properties__normal_run__upserts_uniform_rows_and_removes_unseen' =
   is_deeply \@pae_calls, [ [ 1, 1 ] ], 'PAE update runs after the write';
   is scalar @warnings, 0, 'no warning';
   like status_messages($job), qr/added 2 new port properties/;
+};
+
+subtest 'port_properties__port_called_0__has_its_properties' => sub {
+  run_properties(interfaces => { 1 => '0' }, i_err_disable_cause => { 1 => 'bpduguard' },
+    c_if => { '1.1' => 1 });
+  my ($call) = property_upserts();
+  my $row = $call->[1][0];
+  is_deeply [ @{$row}{qw/port ifindex raw_speed error_disable_cause faststart remote_is_wap/} ],
+    [ '0', 1, 1000000000, 'bpduguard', 'true', 'false' ];
 };
 
 subtest 'port_properties__pae_disabled__pae_columns_written_null' => sub {

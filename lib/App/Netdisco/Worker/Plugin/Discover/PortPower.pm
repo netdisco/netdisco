@@ -73,7 +73,7 @@ sub _build_port_power {
   my %seen_pp = ();
   foreach my $entry (sort keys %$p_ifindex) {
       # WRT 475 this is SAFE because we check against known ports below
-      my $port = $interfaces->{ $p_ifindex->{$entry} } or next;
+      my $port = $interfaces->{ $p_ifindex->{$entry} } // next;
 
       # 1463 sometimes see second entry for the same port
       next if $seen_pp{$port};

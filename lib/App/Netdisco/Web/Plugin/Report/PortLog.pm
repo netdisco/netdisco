@@ -44,7 +44,7 @@ ajax '/ajax/control/report/portlog/add' => require_login sub {
 ajax '/ajax/content/report/portlog' => require_login sub {
     my $device = param('q');
     my $port = param('f');
-    send_error('Bad Request', 400) unless $device and $port;
+    send_error('Bad Request', 400) unless $device and length($port // '');
 
     $device = schema(vars->{'tenant'})->resultset('Device')
       ->search_for_device($device);

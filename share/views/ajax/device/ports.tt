@@ -68,7 +68,7 @@
         [% ELSE %]
         <i class="fas fa-angle-up text-success fa-lg" title="Port up"></i>
         [% END %]
-        [% IF row.slave_of %]<br/>
+        [% IF row.slave_of.length %]<br/>
           [% IF row.get_column('agg_master_up_admin') != 'up' %]
             <small><i class="fas fa-users text-muted" title="LAG member: aggregate disabled"></i></small>
           [% ELSIF row.get_column('agg_master_up') == 'up' %]
@@ -137,7 +137,7 @@
             <small><i class="fas fa-users text-muted"></i></small>&nbsp;
           [% END %]
         [% row.port | html_entity %]</a>
-        [% IF row.slave_of %]<br/>
+        [% IF row.slave_of.length %]<br/>
           <a class="nd_this-port-only" href="[% device_ports | none %]&q=[% params.q | uri %]&f=[% row.slave_of | uri %]&prefer=port">
           [% row.slave_of | html_entity %]</a>
         [% END %]
@@ -408,7 +408,7 @@
             [% END %]
             <a href="[% device_ports | none %]&q=[% row.get_column('neighbor_ip') | uri %]">
                 [% row.get_column('neighbor_dns').remove(settings.domain_suffix) || row.get_column('neighbor_ip') | html_entity %]</a>
-              [% IF row.remote_port %]
+              [% IF row.remote_port.length %]
                 - <a href="[% device_ports | none %]&q=[% row.get_column('neighbor_ip') | uri %]&f=[% row.remote_port | uri %]&prefer=port">
                   [% row.remote_port | html_entity %]</a>
               [% END %]
@@ -433,7 +433,7 @@
               <i class="fas fa-rss" title="Wireless Access Point"></i>&nbsp;
             [% END %]
             <a href="[% search_node | none %]&q=[% row.remote_ip | uri %]">[% row.remote_dns || row.remote_ip | html_entity %]</a>
-              [% IF row.remote_port AND NOT (row.remote_is_wap OR row.remote_is_phone) %]
+              [% IF row.remote_port.length AND NOT (row.remote_is_wap OR row.remote_is_phone) %]
                 - [% row.remote_port | html_entity %]
               [% END %]
               [% IF (row.remote_is_wap OR row.remote_is_phone) AND row.remote_type %]

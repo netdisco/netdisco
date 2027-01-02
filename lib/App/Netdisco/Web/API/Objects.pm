@@ -230,7 +230,7 @@ swagger_path {
 
   my $gone = schema(vars->{'tenant'})->resultset('Admin')->search({
     device => param('ip'),
-    ( param('port')     ? ( port     => param('port') )     : () ),
+    ( length(param('port') // '') ? ( port => param('port') ) : () ), # can be named 0
     ( param('action')   ? ( action   => param('action') )   : () ),
     ( param('status')   ? ( status   => param('status') )   : () ),
     ( param('username') ? ( username => param('username') ) : () ),

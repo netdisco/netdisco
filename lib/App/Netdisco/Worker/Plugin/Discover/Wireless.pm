@@ -35,7 +35,7 @@ sub _build_ssids {
       (my $iid = $entry) =~ s/\.\d+$//;
       my $port = $interfaces->{$iid};
 
-      if (not $port) {
+      if (not length($port // '')) {
           debug sprintf ' [%s] wireless - ignoring %s (no port mapping)',
             $device->ip, $iid;
           next;
@@ -77,7 +77,7 @@ sub _build_channels {
   foreach my $entry (sort _by_oid keys %$channel) {
       my $port = $interfaces->{$entry};
 
-      if (not $port) {
+      if (not length($port // '')) {
           debug sprintf ' [%s] wireless - ignoring %s (no port mapping)',
             $device->ip, $entry;
           next;

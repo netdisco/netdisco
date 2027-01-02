@@ -125,6 +125,12 @@ subtest 'page_title__portlog_report__names_the_device_and_port_on_one_line' => s
 
     is $r->content, 'switch1.example.com - GigabitEthernet0/1 - Port Log',
       'the one report that names its subject beside the tab keeps that order';
+
+    $r = dancer_response(GET => '/ajax/xt-portlog-title',
+      { params => { q => 'switch1.example.com', f => '0' } });
+
+    is $r->content, 'switch1.example.com - 0 - Port Log',
+      'and names a port that is called 0';
 };
 
 done_testing;

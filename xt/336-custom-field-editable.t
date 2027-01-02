@@ -112,6 +112,7 @@ my @cases = (
   [ 'notgi1',  '192.0.2.1', 'Gi2', 1, 'port_outside_the_no_list_of_the_field' ],
   [ 'onlygi2', '192.0.2.1', 'Gi1', 0, 'port_outside_the_only_list_of_the_field' ],
   [ 'onlygi2', '192.0.2.1', 'Gi2', 1, 'port_in_the_only_list_of_the_field' ],
+  [ 'onlygi2', '192.0.2.1', '0', 0, 'port_called_0_outside_the_only_list_of_the_field' ],
 );
 
 # Dancer::Handler resets the cookie jar at the start of every request and

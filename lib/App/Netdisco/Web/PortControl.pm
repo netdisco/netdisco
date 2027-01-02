@@ -66,7 +66,7 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
           or device_acl_by_role_check( param('device'), logged_in_user );
 
     my $log = sprintf 'd:[%s] p:[%s] f:[%s]. a:[%s] v[%s]',
-      param('device'), (param('port') || ''), param('field'),
+      param('device'), (param('port') // ''), param('field'),
       (param('action') || ''), (param('value') || '');
 
     my $subaction = ($action =~ m/^(?:power|portcontrol)/
@@ -94,7 +94,7 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
     # a port's custom field has no worker check either, so the port is checked
     # here (after the above, which refuses text that is not a port name)
     send_error('Port is outside your port control role', 403)
-      unless user_has_role('admin') or $action !~ m/^cf_/ or not param('port')
+      unless user_has_role('admin') or $action !~ m/^cf_/ or not length(param('port') // '')
           or port_custom_field_check( param('device'), param('port'), logged_in_user );
 
     send_error('The field cannot be changed here. Netdisco fills it from the device'
@@ -104,7 +104,7 @@ ajax '/ajax/portcontrol' => require_any_role [qw(admin port_control)] => sub {
           or custom_field_setting_check( $action, param('device'), param('port') );
 
     schema(vars->{'tenant'})->txn_do(sub {
-      if (param('port')) {
+      if (length(param('port') // '')) { # a port can be named 0
           my $act = "$action $subaction";
           $act =~ s/-other$//;
           $act =~ s/^portcontrol/port/;

@@ -18,7 +18,7 @@ register_worker({ phase => 'main' }, sub {
   schema('netdisco')->txn_do(sub {
     schema('netdisco')->resultset('Node')->search({
       switch => $job->device->ip,
-      ($job->port ? (port => $job->port) : ()),
+      (length($job->port // '') ? (port => $job->port) : ()), # a port can be named 0
     })->delete(
       ($job->extra ? () : ({ archive_nodes => 1 }))
     );

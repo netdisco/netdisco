@@ -554,7 +554,7 @@ sub page_title {
     ? setting('_reports')->{ $tab } : undef);
 
   if ($report) {
-    return _one_line(join ' ', (param('q') || ''), '-', (param('f') || ''))
+    return _one_line(join ' ', (param('q') || ''), '-', (param('f') // ''))
       .' - '. $report->{'label'};
   }
 

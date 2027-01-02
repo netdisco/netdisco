@@ -120,7 +120,7 @@ swagger_path {
 }, get '/api/v1/queue/jobs' => require_role api_admin => sub {
   my @set = schema(vars->{'tenant'})->resultset('Admin')->search({
     ( param('device')   ? ( device   => param('device') )   : () ),
-    ( param('port')     ? ( port     => param('port') )     : () ),
+    ( length(param('port') // '') ? ( port => param('port') ) : () ), # can be named 0
     ( param('action')   ? ( action   => param('action') )   : () ),
     ( param('status')   ? ( status   => param('status') )   : () ),
     ( param('username') ? ( username => param('username') ) : () ),
@@ -169,7 +169,7 @@ swagger_path {
 }, del '/api/v1/queue/jobs' => require_role api_admin => sub {
   my $gone = schema(vars->{'tenant'})->resultset('Admin')->search({
     ( param('device')   ? ( device   => param('device') )   : () ),
-    ( param('port')     ? ( port     => param('port') )     : () ),
+    ( length(param('port') // '') ? ( port => param('port') ) : () ), # can be named 0
     ( param('action')   ? ( action   => param('action') )   : () ),
     ( param('status')   ? ( status   => param('status') )   : () ),
     ( param('username') ? ( username => param('username') ) : () ),
@@ -273,7 +273,7 @@ swagger_path {
           send_error('The field is used in an access rule, so only an admin can change it', 403)
             if action_changes_acl($job->{action});
           send_error('Port is outside your port control role', 403)
-            if $job->{port}
+            if length($job->{port} // '')
                and not port_custom_field_check($job->{device}, $job->{port}, logged_in_user);
           send_error('The field cannot be changed here. Netdisco fills it from the device'
             .' (snmp_object in custom_fields), or its no and only lists leave out this'

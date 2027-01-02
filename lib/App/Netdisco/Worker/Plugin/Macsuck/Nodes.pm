@@ -69,7 +69,7 @@ register_worker({ phase => 'main', driver => 'direct',
   # rebuild fwtable in format for filtering more easily
   foreach my $node (@fwtable) {
       my $mac = NetAddr::MAC->new(mac => ($node->{'mac'} || ''));
-      next unless $node->{'port'} and $mac;
+      next unless length($node->{'port'} // '') and $mac;
       next if (($mac->as_ieee eq '00:00:00:00:00:00') or ($mac->as_ieee !~ m{^$RE{net}{MAC}$}i));
 
       vars->{'fwtable'}->{ $node->{'vlan'} || 0 }
@@ -305,7 +305,7 @@ sub vlans_seen {
   foreach my $vlan (grep {$_} keys %{ $fwtable || {} }) {
       foreach my $port (keys %{ $fwtable->{$vlan} }) {
           my $device_port = $device_ports->{$port};
-          foreach my $on ($port, grep {$_} ($device_port ? $device_port->slave_of : ())) {
+          foreach my $on ($port, grep {length($_ // '')} ($device_port ? $device_port->slave_of : ())) {
               $seen->{$on}->{$_}->{$vlan} = 1
                 for keys %{ $fwtable->{$vlan}->{$port} };
           }

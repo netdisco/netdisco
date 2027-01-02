@@ -186,7 +186,7 @@
       [% IF row.get_column('neighbor_ip') %]
         [% myport.push( row.get_column('neighbor_ip') ) %]
         [% myport.push( row.get_column('neighbor_dns').remove(settings.domain_suffix) ) %]
-      [% ELSIF row.remote_ip AND row.remote_port %]
+      [% ELSIF row.remote_ip AND row.remote_port.length %]
         [% myport.push( row.remote_ip ) %]
         [% myport.push('') %]
       [% ELSE %]
