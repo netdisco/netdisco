@@ -42,7 +42,7 @@ the displayed table.  Evaluates the supplied query parameters for filtering,
 paging, and ordering information.  Note: query parameters are expected to be
 passed as a reference to an expanded hash of hashes.
 
-Filtering if present, will generate simple LIKE matching conditions for each
+Filtering if present, will generate simple ILIKE matching conditions for each
 searchable column (searchability indicated by query parameters) after each
 column is casted to text.  Conditions are combined as disjunction (OR).
 Note: this does not match the built-in DataTables filtering which does it
@@ -52,6 +52,9 @@ Both the filtering and the ordering clauses name their columns with the
 C<columns[i][data]> query parameters, and each name is used as an SQL
 identifier.  A name must therefore be one this ResultSet resolves, that is,
 one of its own columns or one brought in by a join.  Anything else dies.
+
+The ordering ends with the primary key, so that each row is on one page only.
+A virtual result source has to declare one for this.
 
 =cut
 
@@ -100,6 +103,7 @@ sub _with_datatables_order_clause {
     my $attrs  = shift;
 
     my @order = ();
+    my $csa = $rs->current_source_alias;
 
     if ( defined $params->{'order'}{0} ) {
         foreach my $i ( _datatables_indexes( $params->{'order'} ) ) {
@@ -114,11 +118,17 @@ sub _with_datatables_order_clause {
                 $params->{'order'}{$i}{'column'} );
 
             # Prefix with table alias if no prefix
-            my $csa = $rs->current_source_alias;
             $column_name =~ s/^(\w+)$/$csa\.$1/x;
             push @order, { $direction => $column_name };
         }
     }
+
+    # PostgreSQL returns rows that tie in any order, and it can differ from one
+    # page to the next. The key goes the way the last column does, which lets an
+    # index on the key serve both.
+    my ($direction) = ( @order ? keys %{ $order[-1] } : '-asc' );
+    push @order, map { { $direction => "$csa.$_" } }
+        $rs->result_source->primary_columns;
 
     $rs = $rs->order_by( \@order );
     return $rs;
@@ -135,7 +145,7 @@ sub _datatables_indexes {
 # NOTE this does not match the built-in DataTables filtering which does it
 # word by word on any field.
 #
-# General filtering using LIKE, this will not be efficient as is will not
+# General filtering using ILIKE, this will not be efficient as is will not
 # be able to use indexes.
 
 sub _with_datatables_where_clause {
@@ -148,7 +158,8 @@ sub _with_datatables_where_clause {
     if ( defined $params->{'search'}{'value'}
         && $params->{'search'}{'value'} )
     {
-        my $search_string = $params->{'search'}{'value'};
+        # the user searches for text, so LIKE's own wildcards are escaped
+        ( my $search_string = $params->{'search'}{'value'} ) =~ s/([\\%_])/\\$1/g;
         foreach my $i ( _datatables_indexes( $params->{'columns'} ) ) {
 
            # Iterate over each column and check if it is searchable.
@@ -162,10 +173,10 @@ sub _with_datatables_where_clause {
                 my $csa = $rs->current_source_alias;
                 $column =~ s/^(\w+)$/$csa\.$1/x;
 
-                # Cast everything to text for LIKE search
+                # Cast everything to text for ILIKE search
                 $column = $column . '::text';
                 push @{ $where{'-or'} },
-                    { $column => { -like => '%' . $search_string . '%' } };
+                    { $column => { -ilike => '%' . $search_string . '%' } };
             }
         }
     }

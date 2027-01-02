@@ -134,7 +134,7 @@ subtest 'get_datatables_data__resolved_column__reaches_both_clauses' => sub {
         params_for( columns => ['username'], search => 'admin' ) );
 
     like( $sql, qr/ORDER BY me[.]username ASC/, 'orders on the column' );
-    like( $sql, qr/me[.]username::text LIKE [?]/, 'filters on the column' );
+    like( $sql, qr/me[.]username::text ILIKE [?]/, 'filters on the column' );
 };
 
 subtest 'get_datatables_data__joined_column__reaches_both_clauses' => sub {
@@ -143,7 +143,7 @@ subtest 'get_datatables_data__joined_column__reaches_both_clauses' => sub {
 
     like( $sql, qr/ORDER BY manufacturer[.]abbrev ASC/,
         'orders on the joined column' );
-    like( $sql, qr/manufacturer[.]abbrev::text LIKE [?]/,
+    like( $sql, qr/manufacturer[.]abbrev::text ILIKE [?]/,
         'filters on the joined column' );
 };
 
@@ -167,8 +167,32 @@ subtest 'get_datatables_data__virtual_result_source__reaches_both_clauses' => su
 
     like( $sql, qr/ORDER BY me[.]port_name ASC/,
         'orders on a column of the virtual view' );
-    like( $sql, qr/me[.]port_name::text LIKE [?]/,
+    like( $sql, qr/me[.]port_name::text ILIKE [?]/,
         'filters on a column of the virtual view' );
+};
+
+# Many rows share a MAC address or a device, so a page ordered by one of those
+# alone can repeat rows of the page before, and leave others out.
+subtest 'get_datatables_data__ordering__ends_with_the_key' => sub {
+    my $params = params_for( columns => ['mac'] );
+    my $key    = join ', ', map {"me[.]$_ ASC"} qw/mac switch port vlan/;
+    like( sql_for( nodevendor_rs(), $params ), qr/ORDER BY me[.]mac ASC, $key LIMIT/,
+        'after the column, in its direction' );
+
+    $params->{'order'}{'0'}{'dir'} = 'desc';
+    $key =~ s/ASC/DESC/g;
+    like( sql_for( nodevendor_rs(), $params ), qr/ORDER BY me[.]mac DESC, $key LIMIT/,
+        'and in the other' );
+
+    delete $params->{'order'};
+    like( sql_for( userlog_rs(), $params ), qr/ORDER BY me[.]entry ASC LIMIT/,
+        'on its own when no order is sent' );
+};
+
+subtest 'get_datatables_data__wildcards_in_the_search__are_plain_text' => sub {
+    my ( undef, @bind ) = @{ ${ userlog_rs()->get_datatables_data(
+        params_for( columns => ['username'], search => 'a_b%c\\d' ) )->as_query } };
+    is( $bind[0][1], '%a\_b\%c\\\\d%', 'each is escaped' );
 };
 
 subtest 'get_datatables_data__refused_column__error_omits_the_request_value' => sub {
@@ -240,6 +264,8 @@ subtest 'get_datatables_data__every_column_a_shipped_report_sends__resolves' => 
         my %resolved = map { $_ => 1 }
             @{ $report{$template}->()->_resolved_attrs->{'as'} || [] };
         my @refused = grep { !$resolved{$_} } @columns;
+        ok( scalar $report{$template}->()->result_source->primary_columns,
+            "$template has a key to order its pages by" );
 
         is( "@refused", q{}, "$template sends only columns its report selects" );
     }

@@ -68,4 +68,6 @@ __PACKAGE__->add_columns(
   },
 );
 
+__PACKAGE__->set_primary_key('ip', 'port');
+
 1;
