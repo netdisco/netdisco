@@ -136,6 +136,7 @@ sub store_neighbors {
   $incomplete ||= [];
   my @to_discover = ();
   my %written = ();
+  my @lag_members = ();
 
   my $snmp = App::Netdisco::Transport::SNMP->reader_for($device)
     or return (); # already checked!
@@ -177,6 +178,10 @@ sub store_neighbors {
 
   # allow fallback from v6 to try v4
   my %success_with_index = ();
+
+  # includes an entry with no address, which the loop below never sees
+  my %has_entry = map {($interfaces->{$_} => 1)}
+    grep { defined $_ and defined $interfaces->{$_} } values %{ $c_if || {} };
 
   NEIGHBOR: foreach my $pair ((sort { $a->key cmp $b->key } pairs %c_ipv6),
                               (sort { $a->key cmp $b->key } pairs %$c_ip)) {
@@ -342,37 +347,77 @@ sub store_neighbors {
           manual_topo => \"false",
       })->discard_changes();
       $written{$port} = 1;
+      # a later entry for this port changes $portrow, so keep this remote port
+      push @lag_members, [$portrow, $remote_ip, $remote_port]
+        if defined $portrow->slave_of and $portrow->slave_of ne $port;
+  }
+
+  # On ExtremeXOS the LAG master is itself a physical port with its own LLDP
+  # neighbor, and in an MLAG its members see the other core. Copying a
+  # member's neighbor onto it replaced the master's own, depending only on
+  # which entry the loop reached last, so masters are filled after the loop
+  # and only when they got no neighbor of their own. A Port-Channel master
+  # rarely has an entry of its own, so it is still filled from its members.
+  my %own_neighbor = %written;
+
+  foreach my $member (@lag_members) {
+      my ($portrow, $remote_ip, $remote_port) = @$member;
+
+      if ($own_neighbor{ $portrow->slave_of }) {
+          debug sprintf ' [%s] neigh - LAG master %s keeps its own neighbor, not that of member %s',
+            $device->ip, $portrow->slave_of, $portrow->port;
+          next;
+      }
 
       # update master of our aggregate to be a neighbor of
       # the master on our peer device (a lot of iffs to get there...).
       # & cannot use ->neighbor prefetch because this is the port insert!
-      if (defined $portrow->slave_of) {
+      my $peer_device = get_device($remote_ip);
+      my $master = schema('netdisco')->resultset('DevicePort')->single({
+        ip => $device->ip,
+        port => $portrow->slave_of
+      });
 
-          my $peer_device = get_device($remote_ip);
-          my $master = schema('netdisco')->resultset('DevicePort')->single({
-            ip => $device->ip,
-            port => $portrow->slave_of
+      if ($master and $master->manual_topo) {
+          debug sprintf ' [%s] neigh - LAG master %s has manually defined topology',
+            $device->ip, $master->port;
+          next;
+      }
+
+      # A physical master can have a neighbor that could not be stored above, or
+      # that a cut-short walk missed, so its member's would be the wrong cable.
+      # Once stored, later short walks would keep it.
+      if ($master and ($master->slave_of || '') eq $master->port
+          and ($has_entry{ $master->port } or scalar @$incomplete)) {
+          debug sprintf ' [%s] neigh - LAG master %s is not filled from member %s, as it may have its own neighbor',
+            $device->ip, $master->port, $portrow->port;
+          next;
+      }
+
+      # SNMP::Info lists an XOS master as a member of its own LAG, so a master
+      # whose slave_of is itself is still a master
+      if ($peer_device and $peer_device->in_storage and $master
+          and not ($portrow->is_master
+            or ($master->slave_of || $master->port) ne $master->port)) {
+
+          my $peer_port = schema('netdisco')->resultset('DevicePort')->single({
+            ip   => $peer_device->ip,
+            port => $remote_port,
           });
 
-          if ($peer_device and $peer_device->in_storage and $master
-              and not ($portrow->is_master or defined $master->slave_of)) {
+          debug sprintf ' [%s] neigh - LAG master %s takes neighbor %s from member %s',
+            $device->ip, $master->port, ($peer_device->ip || $remote_ip), $portrow->port;
 
-              my $peer_port = schema('netdisco')->resultset('DevicePort')->single({
-                ip   => $peer_device->ip,
-                port => $portrow->remote_port,
-              });
-
-              $master->update({
-                  remote_ip => ($peer_device->ip || $remote_ip),
-                  remote_port => ($peer_port ? $peer_port->slave_of : undef ),
-                  remote_type => undef,
-                  remote_id   => undef,
-                  is_uplink => \"true",
-                  is_master => \"true",
-                  manual_topo => \"false",
-              });
-              $written{ $master->port } = 1;
-          }
+          $master->update({
+              remote_ip => ($peer_device->ip || $remote_ip),
+              remote_port => ($peer_port ? $peer_port->slave_of : undef ),
+              remote_type => undef,
+              remote_id   => undef,
+              is_uplink => \"true",
+              is_master => \"true",
+              manual_topo => \"false",
+          });
+          $written{ $master->port } = 1;
       }
   }
 

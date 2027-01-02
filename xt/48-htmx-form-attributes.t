@@ -78,6 +78,9 @@ subtest 'report_tt__the_single_form__carries_the_htmx_attributes' => sub {
     like $form, qr{hx-sync="closest \.nd_sidebar:replace"},
       'hands its in-flight request to the sidebar';
     like $html, qr{class="nd_sidebar[ "]}, 'and can resolve that sidebar';
+    # the page submits the form as it opens, so one the browser refilled would
+    # run, and put in the address, options other than the address's own
+    like $form, qr{autocomplete="off"}, 'is not refilled by the browser';
 };
 
 # admintask.tt renders one form like report.tt does, but from its own template

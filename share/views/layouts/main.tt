@@ -132,7 +132,7 @@
       <input placeholder="Find Anything" class="form-control"
         id="nq" name="q" value="[% display_name | html_entity %]" type="search" autocomplete="off"
         data-nd-typeahead="/ajax/data/devicename/typeahead"
-        data-nd-typeahead-min="3" data-nd-typeahead-first
+        data-nd-typeahead-min="3"
         data-nd-typeahead-menu="nd_search-suggestions nd_navbar-suggestions"/>
       <input name="firstsearch" type="hidden" value="on">
       <div class="btn-group nd_navbar-search-group">

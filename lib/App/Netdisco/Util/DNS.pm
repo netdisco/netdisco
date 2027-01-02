@@ -10,7 +10,7 @@ use NetAddr::IP::Lite ':lower';
 
 use base 'Exporter';
 our @EXPORT = ();
-our @EXPORT_OK = qw/hostname_from_ip ipv4_from_hostname is_address_text/;
+our @EXPORT_OK = qw/hostname_from_ip ipv4_from_hostname is_address_text is_host_text/;
 our %EXPORT_TAGS = (all => \@EXPORT_OK);
 
 =head1 NAME
@@ -93,6 +93,22 @@ sub is_address_text {
   my $text = shift;
   return ((defined $text
     and $text =~ m{\A(?:[0-9./-]+|[0-9a-f./-]*:[0-9a-f:./-]*)\z}i) ? 1 : 0);
+}
+
+=head2 is_host_text( $text )
+
+True if C<$text> has the form of a host name or is an IP address: letters,
+digits, dots, hyphens and underscores, beginning and ending with a letter or
+digit, or an IPv6 address. Check this before writing a device's name to a file
+which is read line by line or field by field.
+
+=cut
+
+sub is_host_text {
+  my $text = shift;
+  return 0 unless defined $text;
+  return 1 if $text =~ m{\A[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?\z}i;
+  return (($text =~ m{\A[0-9a-f.]*:[0-9a-f:.]*\z}i and NetAddr::IP::Lite->new($text)) ? 1 : 0);
 }
 
 =head2 ipv4_from_hostname( $name, \%opts? )

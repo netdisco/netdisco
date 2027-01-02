@@ -1,11 +1,59 @@
 2.123002 - tbd
 
+  [ENHANCEMENTS]
+
+  * #1827 add per-port Port Utilization report, rename the old one to Device
+    Utilization
+
   [BUG FIXES]
 
   * #1911 remove the temporary copies of share/ that two tests left behind
   * #1912 comment out the sample worklet that looks up an outside host
-  * #1880 use Netdisco's own timeouts for bulk DNS lookups, not those in
-    resolv.conf (change them with the new timeouts in the dns setting)
+  * #1899 don't show the script error toast for the browser's ResizeObserver loop
+    notice
+  * #1901 show the Wireless Client icon for wireless nodes on the Ports tab
+  * #1914 start workers for plain AUTO and count running jobs in queue status
+  * #1916 show VLANs in Port search by VLAN, and fix its CSV columns
+  * #1898 keep an XOS LAG master's own LLDP neighbour during discover
+  * #1902 keep Ports tab settings when it's opened from a link
+  * #1917 say when a failed native VLAN change has still moved the pvid
+  * #1923 open the right port from a link when "Not" is saved
+  * #1924 archive a node's old VLAN when it's seen on the same port in another VLAN
+  * require SNMP::Info 3.986002. An EXOS link aggregation group of one port is
+    now an uplink, so port control needs portctl_uplinks there. Hosts on EXOS
+    switches are now stored with their VLAN instead of VLAN 0
+  * #1921 open the device page from a link that uses the device's name
+  * #1920 match a running job's device whole in the duplicate check
+  * #1874 discover: keep the serial number of a device that answers but no
+    longer returns one, instead of cancelling every rediscover
+  * field_protection: match rules on device properties such as os and model.
+    Such a rule turned the protection off for every device
+  * discover: keep the layers of a device that did not return them, as arpnip
+    and macsuck refuse a device without layers
+  * #1926 don't give a LAG master the wrong neighbor
+  * #1931 open the right port from Netdisco's own links when "Not" is saved
+  * #1927 let the Back button leave a report
+  * #1865 discover: decide the uptime wrap once and apply it to every port
+  * #1932 search for what was typed when pressing Enter in Find Anything
+  * #1933 show the switch's name when searching for a node by NetBIOS name
+  * #1934 open the right port from a link when the port is only a number
+  * #1918 statistics: count a wireless access point once, however many ports
+    it is seen on
+  * recognize Cisco C9120 and C9136 access points by their CDP platform
+  * discover: queue_neighbors: false also stops a discover::nexthopneighbors job
+    from queuing routing peers
+  * RANCID export: leave out a device whose name is not a host name or address,
+    and log it
+  * warn at startup about a device_auth entry for SNMPv3 with priv but no auth, as
+    its traffic is not encrypted
+  * Hooks: the http hook does not follow a redirect; the hook job fails and its log
+    names the new location
+  * Job Queue page and GET /api/v1/queue/jobs: do not list the settings of a hook
+    job; the result of an exec hook is still listed, without its command
+  * Backend: look for a running job only in the titles of the backend's own pollers
+  * #1935 choose the SNMP device class with snmptimeout and snmpretries, so that a
+    slow device is not stored with a generic class
+  * #1913 add dns.timeouts, and stop resolv.conf replacing the bulk DNS timeouts
 
 2.123001 - 2026-12-27
 

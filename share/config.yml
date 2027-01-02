@@ -72,6 +72,7 @@ web_plugins:
   - Report::PortVLANMismatch
   - Report::PortAdminDown
   - Report::PortBlocking
+  - Report::PortFree
   - Report::PortMultiNodes
   - Report::PortSsid
   - Report::PortUtilization
@@ -204,6 +205,13 @@ sidebar_defaults:
   report_portutilization:
     age_num:      { default: 3 }
     age_unit:     { default: months }
+  report_portfree:
+    age_num:      { default: 30 }
+    age_unit:     { default: days }
+    up:           { default: down }
+    up_admin:     { default: any }
+    device:       { default: null }
+    limit:        { default: 100 }
   admintask_acleditor:
     aclhost:     { default: ip }
 health_path: ''
@@ -829,6 +837,7 @@ wap_platforms:
   - '(?i:\bwap\b)'
   - 'cisco\s+AIR-[L|C]?AP'
   - '-(?i:K9W8)-?'
+  - '(?i:cisco\s+C91(20|36))'
 
 # --------------
 # BACKEND DAEMON

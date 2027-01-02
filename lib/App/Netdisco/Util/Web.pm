@@ -23,6 +23,7 @@ our @EXPORT_OK = qw/
   interval_to_daterange
   sql_match
   request_is_device
+  request_is_sidebar_link
   request_is_api
   request_is_api_report
   request_is_api_search
@@ -73,6 +74,33 @@ sub request_is_device {
       or
     index(request->path, uri_for('/ajax/content/device/ports')->path) == 0
   );
+}
+
+=head2 request_is_sidebar_link( $sidebar_key )
+
+The address lacks one of the options that the sidebar's form always sends
+(its selects, radios and text fields), so it came from a link rather than from
+the form. Those are the options with a default, leaving out checkboxes: any
+option with a C<label>, as every column has, or with a default of C<checked>.
+On the Ports tab they include the filter, C<f>, which is sent even when empty.
+The options a link leaves out are then not choices, whereas a form leaves out
+only the checkboxes that are unticked. False for a sidebar of checkboxes alone,
+which cannot tell the two apart.
+
+=cut
+
+sub request_is_sidebar_link {
+  my $key = shift or return 0;
+  my $config = setting('sidebar_defaults')->{$key} || {};
+
+  my @always_sent = grep { defined $config->{$_}->{'default'}
+                           and not $config->{$_}->{'label'}
+                           and $config->{$_}->{'default'} ne 'checked' }
+                    keys %$config;
+  push @always_sent, 'f' if $key eq 'device_ports';
+
+  return 0 unless scalar @always_sent;
+  return (grep { not defined param($_) } @always_sent) ? 1 : 0;
 }
 
 =head2 request_is_api
@@ -610,6 +638,12 @@ sub pane_history_header {
       return ('HX-Push-Url' => 'false')
         if (not length $query) and $leaving and $leaving->path eq $path;
 
+      # the page submits its own form as it opens. Were that a new entry, Back
+      # would load the address before it, which submits and adds the entry
+      # again, so Back could never leave the report.
+      return ('HX-Replace-Url' => $url)
+        if request->env->{'HTTP_X_NETDISCO_OPENING_TAB'};
+
       return ('HX-Push-Url' => $url);
   }
 
@@ -681,9 +715,10 @@ sub _csv_download_link {
 }
 
 # the fields each device tab offers, in the order the sidebar renders them, so
-# that the reset address reads the way it did when the browser built it
+# that the reset address reads the way it did when the browser built it. prefer
+# goes with f, or a reset would turn the port named "24" into VLAN 24
 my %RESET_FIELDS = (
-  ports  => [qw/q f partial invert/],
+  ports  => [qw/q prefer f partial invert/],
   netmap => [qw/q/],
 );
 

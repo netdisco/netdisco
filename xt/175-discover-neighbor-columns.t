@@ -388,6 +388,168 @@ subtest 'neighbors__aggregate_master__kept_and_stale_ids_cleared' => sub {
     'the member and the master are kept';
 };
 
+# ExtremeXOS has no logical LAG interface: the load-sharing master 1:53 is a
+# physical port with its own LLDP neighbor, and SNMP::Info (3.986001 on) lists
+# it as a member of its own LAG, so its slave_of is itself.
+# In an MLAG the member 1:54 sees the other core. Copying the member's
+# neighbor onto the master replaced the master's own whenever the member's
+# entry came later in the loop, so one end of the link went missing.
+my %xos_lag = (
+  more_ports => ['1:53', '1:54'],
+  port_cols  => { '1:53' => { is_master => 1, slave_of => '1:53' },
+                  '1:54' => { slave_of => '1:53' } },
+  peer_ports => ['Ethernet27/1', 'Port-Channel27'],
+  peer_cols  => { 'Ethernet27/1' => { slave_of => 'Port-Channel27' } },
+);
+
+sub xos_snmp {
+  my ($master_key, $member_key) = @_;
+  my %snmp = (interfaces => { 1053 => '1:53', 1054 => '1:54' });
+  foreach my $e ([$master_key, 1053, '192.0.2.30', 'core1'], [$member_key, 1054, '192.0.2.20', 'core2']) {
+    my ($key, $if, $ip, $id) = @$e;
+    next unless defined $key;
+    $snmp{c_if}{$key} = $if;
+    $snmp{c_ip}{$key} = $ip;
+    $snmp{c_port}{$key} = 'Ethernet27/1';
+    $snmp{c_id}{$key} = $id;
+    $snmp{c_platform}{$key} = 'Arista';
+  }
+  return \%snmp;
+}
+
+sub last_write_to {
+  my $port = shift;
+  return (reverse grep { $_->[0] eq '192.0.2.1' and $_->[1] eq $port } @row_updates)[0];
+}
+
+subtest 'neighbors__physical_lag_master__keeps_its_own_neighbor' => sub {
+  # the member's entry sorts after the master's, the order that lost it
+  run_neighbors(%xos_lag, snmp => xos_snmp('1.1053.1', '1.1054.1'));
+  my $master = last_write_to('1:53');
+  is $master->[2]{remote_ip},   '192.0.2.30',   'the master keeps its own neighbor';
+  is $master->[2]{remote_port}, 'Ethernet27/1', 'and its own remote port';
+  is $master->[2]{remote_id},   'core1',        'and its remote_id';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member keeps its neighbor';
+};
+
+subtest 'neighbors__physical_lag_master__same_result_in_either_order' => sub {
+  run_neighbors(%xos_lag, snmp => xos_snmp('2.1053.1', '1.1054.1'));
+  my $master = last_write_to('1:53');
+  is $master->[2]{remote_ip}, '192.0.2.30', 'the master keeps its own neighbor';
+  is $master->[2]{remote_id}, 'core1',      'and its remote_id';
+};
+
+subtest 'neighbors__physical_lag_master_link_down__filled_from_member' => sub {
+  # with no entry of its own, the master still takes its member's neighbor,
+  # as XOS reports the LAG's MACs on the master port
+  run_neighbors(%xos_lag, snmp => xos_snmp(undef, '1.1054.1'));
+  my $master = last_write_to('1:53');
+  ok $master, 'the master is written';
+  is $master->[2]{remote_ip},   '192.0.2.20',     'from its member';
+  is $master->[2]{remote_port}, 'Port-Channel27', 'to the peer LAG';
+  my @clears = neighbor_clears();
+  is_deeply [ sort grep { defined and $_ ne '192.0.2.1' } @{ $clears[0]{bind} } ], ['1:53', '1:54'],
+    'the member and the master are kept';
+};
+
+subtest 'neighbors__physical_lag_master_without_slave_of__filled_from_member' => sub {
+  # rows stored by an SNMP::Info that left the master out of its own LAG
+  run_neighbors(%xos_lag, snmp => xos_snmp(undef, '1.1054.1'),
+    port_cols => { %{ $xos_lag{port_cols} }, '1:53' => { is_master => 1 } });
+  my $master = last_write_to('1:53');
+  ok $master, 'the master is written';
+  is $master->[2]{remote_ip}, '192.0.2.20', 'from its member';
+};
+
+subtest 'neighbors__lag_master__is_not_logged_as_its_own_member' => sub {
+  my @debug;
+  no warnings 'redefine';
+  local *App::Netdisco::Worker::Plugin::Discover::Neighbors::debug = sub { push @debug, @_ };
+  run_neighbors(%xos_lag, snmp => xos_snmp('1.1053.1', '1.1054.1'));
+  my @kept = grep { /keeps its own neighbor/ } @debug;
+  is scalar @kept, 1, 'one line, for the one member';
+  like $kept[0], qr/LAG master 1:53 .+ not that of member 1:54/;
+};
+
+subtest 'neighbors__lag_member_in_another_lag__master_not_written' => sub {
+  # a slave_of naming a different port still means it is not a master
+  run_neighbors(%xos_lag, snmp => xos_snmp(undef, '1.1054.1'),
+    port_cols => { %{ $xos_lag{port_cols} }, '1:53' => { slave_of => '1:49' } });
+  ok !last_write_to('1:53'), 'left alone';
+};
+
+subtest 'neighbors__lag_master_with_manual_link__keeps_it' => sub {
+  run_neighbors(%xos_lag, snmp => xos_snmp(undef, '1.1054.1'),
+    links => [{ dev1 => '192.0.2.1', port1 => '1:53', dev2 => '192.0.2.20', port2 => 'Port-Channel27' }]);
+  my ($row) = grep { $_->{owner} eq '192.0.2.1' and $_->port eq '1:53' } @port_rows;
+  ok $row->manual_topo, 'still a manual link';
+  is $row->remote_ip, '192.0.2.20', 'to the device it names';
+  my @writes = grep { $_->[0] eq '192.0.2.1' and $_->[1] eq '1:53' } @row_updates;
+  is scalar @writes, 1, 'written once, by the manual topology';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
+};
+
+subtest 'neighbors__lag_member_with_two_neighbors__master_gets_matching_port' => sub {
+  # the second neighbor is not in Netdisco, so only the first fills the master
+  no warnings 'redefine';
+  local *FakePeer::in_storage = sub { $_[0]->ip ne '192.0.2.77' };
+  run_neighbors(%xos_lag, more_ports => ['1:54', 'Po1'],
+    port_cols => { '1:54' => { slave_of => 'Po1' } },
+    snmp => { interfaces => { 1054 => '1:54' },
+      c_if   => { '1.1054.1' => 1054, '1.1054.2' => 1054 },
+      c_ip   => { '1.1054.1' => '192.0.2.20', '1.1054.2' => '192.0.2.77' },
+      c_port => { '1.1054.1' => 'Ethernet27/1', '1.1054.2' => 'eth0' } });
+  my $master = last_write_to('Po1');
+  is $master->[2]{remote_ip},   '192.0.2.20',     'the master takes the known neighbor';
+  is $master->[2]{remote_port}, 'Port-Channel27', 'and the LAG of the port that neighbor named';
+};
+
+subtest 'neighbors__short_walk_missed_lag_master__keeps_stored_neighbor' => sub {
+  my %master = (is_master => 1, slave_of => '1:53', remote_ip => '192.0.2.30');
+  run_neighbors(%xos_lag, port_cols => { %{ $xos_lag{port_cols} }, '1:53' => \%master },
+    snmp => { %{ xos_snmp(undef, '1.1054.1') }, fail_on_read => { c_ip => outcome('c_ip') } });
+  ok !last_write_to('1:53'), 'the master is left alone';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
+};
+
+# a wrong neighbor stored now would be kept by every later short walk
+subtest 'neighbors__first_short_walk_missed_lag_master__not_given_members_neighbor' => sub {
+  run_neighbors(%xos_lag,
+    snmp => { %{ xos_snmp(undef, '1.1054.1') }, fail_on_read => { c_ip => outcome('c_ip') } });
+  ok !last_write_to('1:53'), 'the master is left empty';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
+};
+
+# an entry with neither an address nor an ID is skipped
+sub unusable_master_entry {
+  my $snmp = xos_snmp('1.1053.1', '1.1054.1');
+  $snmp->{c_ip}{'1.1053.1'} = '0.0.0.0';
+  delete $snmp->{c_id}{'1.1053.1'};
+  return $snmp;
+}
+
+subtest 'neighbors__physical_lag_master_entry_skipped__not_given_members_neighbor' => sub {
+  run_neighbors(%xos_lag, snmp => unusable_master_entry());
+  ok !last_write_to('1:53'), 'the master has a neighbor, though not one that can be stored';
+};
+
+subtest 'neighbors__physical_lag_master_neighbor_without_address__not_given_members_neighbor' => sub {
+  # SNMP::Info has no c_ip row for a neighbor with no management address and
+  # a chassis ID that is not a MAC address, only the rest of its entry
+  my $snmp = xos_snmp('1.1053.1', '1.1054.1');
+  delete $snmp->{c_ip}{'1.1053.1'};
+  run_neighbors(%xos_lag, snmp => $snmp);
+  ok !last_write_to('1:53'), 'the master is left empty';
+  is last_write_to('1:54')->[2]{remote_ip}, '192.0.2.20', 'the member is still written';
+};
+
+subtest 'neighbors__logical_lag_master_entry_skipped__filled_from_member' => sub {
+  # not its own member, so not a physical port with a cable of its own
+  run_neighbors(%xos_lag, snmp => unusable_master_entry(),
+    port_cols => { %{ $xos_lag{port_cols} }, '1:53' => { is_master => 1 } });
+  is last_write_to('1:53')->[2]{remote_ip}, '192.0.2.20', 'from its member, as before';
+};
+
 subtest 'neighbors__two_manual_links__each_its_own_transaction' => sub {
   my $second_link = { dev1 => '192.0.2.1', port1 => 'Gi1/2', dev2 => '192.0.2.20', port2 => 'Gi0/8' };
   run_neighbors(links => [$manual_link, $second_link], peer_ports => ['Gi0/9', 'Gi0/8']);

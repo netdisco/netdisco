@@ -41,7 +41,7 @@ is(target(), undef, 'mac_target__no_ports__is_undef');
 
 is_deeply(target({ip => '192.0.2.1', port => 'Gi1/0/1'}),
   { path => '/device', query => {
-      tab => 'ports', q => '192.0.2.1', f => 'Gi1/0/1',
+      tab => 'ports', q => '192.0.2.1', f => 'Gi1/0/1', prefer => 'port',
       c_mac => 'on', c_nodes => 'on', c_neighbors => 'on' } },
   'mac_target__one_port__opens_ports_tab_filtered_to_it_with_port_mac_on');
 

@@ -33,6 +33,7 @@ use App::Netdisco::Util::Web qw/
   request_is_api
   request_is_api_report
   request_is_api_search
+  request_is_sidebar_link
   tacacs_startup_warning
 /;
 use App::Netdisco::Util::Permission 'permitted_by_acl';
@@ -417,8 +418,25 @@ hook 'before_template' => sub {
 
   # update defaults to contain the passed url params
   # (this follows initial copy from config.yml, then cookie restore)
-  var('sidebar_defaults')->{var('sidebar_key')}->{$_} = param($_)
-    for keys %{ var('sidebar_defaults')->{var('sidebar_key')} || {} };
+  my $key = var('sidebar_key');
+  my $defaults = var('sidebar_defaults')->{$key} || {};
+
+  # An option missing from a form's address is a checkbox left unticked, but
+  # one missing from a link (a bookmark, an external link, a search redirect)
+  # is not a choice at all. Reading it as off blanked the sidebar: every Ports
+  # column off, and "free if down for" fell back to its first choices, 1 day,
+  # which the Ports tab then saved in its cookie. A link sets what it names.
+  my $from_link = request_is_sidebar_link($key);
+
+  # A link to a port (f) wants that port, so a saved "Not" or "Partial Match"
+  # is left out. "Not" would show every port but the one the link is for.
+  @$defaults{qw/invert partial/} = ()
+    if $from_link and $key eq 'device_ports' and length(param('f') // '');
+
+  foreach my $opt (keys %$defaults) {
+      next if $from_link and not defined param($opt);
+      $defaults->{$opt} = param($opt);
+  }
 };
 
 hook 'before_template' => sub {
@@ -486,8 +504,10 @@ hook 'before_template' => sub {
             $tokens->{$sidebar_key} = uri_for("/$mode/$report");
         }
 
-        add_query_params($tokens->{$sidebar_key},
-          %{ var('sidebar_defaults')->{$sidebar_key} });
+        # a saved "Not" in a link to a port would open every port but that one
+        my %options = %{ var('sidebar_defaults')->{$sidebar_key} };
+        delete @options{qw/invert partial/} if $sidebar_key eq 'device_ports';
+        add_query_params($tokens->{$sidebar_key}, %options);
 
         # fix Plugin Template Variables to be only path+query
         $tokens->{$sidebar_key} = $tokens->{$sidebar_key}->path_query;

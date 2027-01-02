@@ -62,6 +62,7 @@ is_deeply $peers, ['198.51.100.1', '198.51.100.2'],
 my %off = (
   discover_neighbors        => 0,
   discover_routed_neighbors => 0,
+  queue_neighbors           => 0,
   skip_neighbors            => ['192.0.2.0/24'],
 );
 foreach my $name (sort keys %off) {

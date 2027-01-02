@@ -137,7 +137,8 @@ Rendered two ways: nested inside the C<ports.tt> snapshot above via
 C<INCLUDE> for the under-threshold row, and standalone here for the rest of
 this template's branches. C<row> carries the two C<stitched_nodes> moved out
 of C<ports.tt>'s own fixture, one archived and one with two C<stitched_ips>,
-so the archived-node icon and the per-node IP-collapse wrapper both render.
+so the archived-node icon and the per-node IP-collapse wrapper both render. The
+second is a wireless client, so each of the two client icons renders once.
 
 =item C<layouts/main.tt>
 
@@ -333,7 +334,7 @@ sub stash_for {
             net_mac => { as_string => 'aa:bb:cc:00:01:01' },
             stitched_ips => [ { ip => '192.0.2.11', active => 1,
               dns => 'host11.example.com' } ] },
-          { active => 1,
+          { active => 1, is_wireless => 1,
             net_mac => { as_string => 'aa:bb:cc:00:01:02' },
             stitched_ips => [ { ip => '192.0.2.12', active => 1,
                 dns => 'host12.example.com' },

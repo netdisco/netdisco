@@ -104,7 +104,7 @@ $takes = 0;
 
 sub source { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return scalar <$fh> }
 my $properties = source('lib/App/Netdisco/Worker/Plugin/Discover/Properties.pm');
-like $properties, qr/my \@duplicates = _duplicates_of\(\$device\);\s+schema\('netdisco'\)->txn_do/,
+like $properties, qr/my \@duplicates = \(\$serial_kept \? \(\) : _duplicates_of\(\$device\)\);\s+schema\('netdisco'\)->txn_do/,
   'properties_worker__source__tests_before_the_transaction';
 like $properties, qr/->delete\(\{ archive_nodes => 1 \}\) for \@duplicates;/,
   'properties_worker__source__deletes_them_and_archives_nodes';

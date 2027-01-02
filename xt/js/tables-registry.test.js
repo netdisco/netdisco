@@ -830,6 +830,50 @@ test('fragments__every_listed_column__names_a_renderer', () => {
   assert.deepStrictEqual(unnamed, []);
 });
 
+test('renderers__searchPortLink__says_the_filter_is_a_port', () => {
+  const r = load().renderers.searchPortLink({}, URLS);
+  assert.strictEqual(
+    r('192.0.2.1', 'display', { port: '24', device: { dns: 'sw1.example' } }),
+    '<a href="/device?tab=ports&q=192.0.2.1&f=24&prefer=port">192.0.2.1 [24]</a><br>(sw1.example)',
+  );
+});
+
+// Some switches name their ports "1" to "48", and the Ports tab reads a filter
+// that is only a number as a VLAN unless the link says prefer=port. So every
+// link to one port says it, whatever the port is called. A link to a VLAN's
+// ports puts a VLAN in the same parameter, and is told apart by its row key.
+test('views__every_link_to_a_port__says_the_filter_is_a_port', () => {
+  const VIEWS = path.join(ROOT, 'share', 'views');
+  const unsaid = [];
+  let anchors = 0;
+  let columns = 0;
+
+  fs.readdirSync(VIEWS, { recursive: true }).filter((file) => file.endsWith('.tt')).forEach((file) => {
+    const text = fs.readFileSync(path.join(VIEWS, file), 'utf8');
+    for (const [href] of text.matchAll(/\[% device_ports \| none %\][^"]*&f=[^"]*/g)) {
+      anchors += 1;
+      if (!/&prefer=(port|vlan)(&|$)/.test(href)) unsaid.push(file + ' ' + href);
+    }
+    attributeValues(text, 'data-nd-table').forEach((value) => {
+      (JSON.parse(stripDirectives(value)).columns || []).forEach((col) => {
+        const spec = col.render || {};
+        if (!/^devicePortsLink(Named)?$/.test(spec.name) || !spec.f) return;
+        const key = spec.f === 'data' ? col.data : spec.f;
+        if (/(^|\.)vlan$/.test(key)) return;
+        columns += 1;
+        if (!/(^|&)prefer=(port|vlan)(&|$)/.test(spec.flags)) unsaid.push(file + ' ' + key);
+      });
+    });
+  });
+  assert.ok(anchors > 0, 'the scan found at least one link');
+  assert.ok(columns > 0, 'the scan found at least one table column');
+  assert.deepStrictEqual(
+    unsaid,
+    [],
+    'add prefer=port to these links, or prefer=vlan if they are to a VLAN: ' + unsaid.join(', '),
+  );
+});
+
 // A renderer that needs a URL throws at resolve time naming the missing
 // data-nd-urls key, but only if the fragment is exercised: this drives every
 // fragment's own render, drawCallback and initComplete specs through the

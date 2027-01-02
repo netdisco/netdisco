@@ -305,7 +305,11 @@ function nd_toggle_display(el) {
 // must not close what it just opened.
 document.addEventListener('click', function (event) {
   var category = event.target.closest('li.dropend > a.dropdown-toggle');
-  if (category && event.detail > 0) { category.blur() }
+  if (!category) { return }
+  // Following its href of "#" adds a history entry, which Back then steps
+  // through without leaving the page.
+  event.preventDefault();
+  if (event.detail > 0) { category.blur() }
 });
 
 /**
@@ -937,6 +941,10 @@ document.addEventListener('DOMContentLoaded', function() {
   window.addEventListener('error', function (evt) {
     // a script from another origin reports only the bare "Script error."
     if (!evt.error && evt.message === 'Script error.') return;
+    // the browser's own notice that a ResizeObserver callback changed layout
+    // and some notifications wait for the next frame; nothing failed (the
+    // Neighbors map raises it), and the browser logs it already
+    if (!evt.error && /^ResizeObserver loop /.test(evt.message || '')) return;
     nd_report_script_error(evt.message, evt.error);
   });
   window.addEventListener('unhandledrejection', function (evt) {
@@ -1171,6 +1179,11 @@ function nd_setup_device_sidebar() {
         // make sure we're preferring a port filter
         var preferField = document.getElementById('nd_ports-form-prefer-field');
         if (preferField) preferField.setAttribute('value', 'port');
+
+        // as in a link to a port: a ticked "Not" would show every port but this
+        // one. Clicked rather than set, so the box loses its green as well
+        document.querySelectorAll('#ports_form input[name=invert], #ports_form input[name=partial]')
+          .forEach(function (box) { if (box.checked) box.click() });
 
         htmx.trigger('#ports_form', 'submit');
         device_form_state(portfilter); // will hide copy icons
@@ -1511,11 +1524,19 @@ document.addEventListener('DOMContentLoaded', function() {
   // on page load, load the content for the active tab
   var active = document.body.dataset.ndActiveTab;
   if (active) {
+    // Nobody asked for this submit, so the request says so, and a report then
+    // adds no history entry for it (pane_history_header). htmx fires the event
+    // before the submit returns, so the mark reaches no later request.
+    var markOpening = function (evt) {
+      evt.detail.ctx.request.headers['X-Netdisco-Opening-Tab'] = 'true';
+    };
+    document.body.addEventListener('htmx:config:request', markOpening);
     if (active === 'ipinventory' || active === 'subnets') {
       var submitEl = document.getElementById(active + '_submit');
       if (submitEl) submitEl.click();
     }
     else nd_load_opening_tab(active);
+    document.body.removeEventListener('htmx:config:request', markOpening);
   }
 
   // tenant change

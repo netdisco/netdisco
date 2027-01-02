@@ -14,7 +14,7 @@
         "name": "devicePortsLinkNamed",
         "q": "switch",
         "f": "data",
-        "flags": "c_nodes=on",
+        "flags": "c_nodes=on&prefer=port",
         "label": {"dns":"dns","name":"name","ip":"switch"},
         "suffix": "data"
       }

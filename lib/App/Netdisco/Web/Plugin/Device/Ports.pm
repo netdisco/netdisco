@@ -32,6 +32,9 @@ my %node_result_class = (
 # item, so manufacturer (belongs_to) and netbios (might_have) are wrapped in
 # an arrayref to restore the one-row-or-none shape the template expects.
 # wireless is has_many and arrives as an arrayref already.
+#
+# is_wireless picks the client icon. It is selected here rather than read from
+# wireless, which is prefetched only for the SSID option.
 sub _stitch_nodes {
     my ($schema, $device_ip, $rows, $nodes_name, $ips_name, $node_order,
         $extra_prefetch, $only_ports) = @_;
@@ -43,6 +46,9 @@ sub _stitch_nodes {
     my $node_rs = $schema->resultset($node_result_class{$nodes_name})
       ->search(\%cond, {
         order_by => $node_order,
+        '+columns' => [
+          { is_wireless => \q{EXISTS (SELECT 1 FROM node_wireless nw WHERE nw.mac = me.mac)} },
+        ],
         prefetch => [ $ips_name, @{ $extra_prefetch || [] } ],
       });
     $node_rs->result_class('DBIx::Class::ResultClass::HashRefInflator');

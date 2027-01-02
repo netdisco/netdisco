@@ -125,6 +125,29 @@ test('netdiscoJs__before_bootstrap_can_throw__takes_both_arrows_in_the_submenu',
     + ' it is the only thing that can');
 });
 
+// The category is a link to "#", so a click left to the browser adds a history
+// entry. Runs the click listener itself, on a click inside a category or not.
+test('navbarSubmenu__clicking_a_category__does_not_follow_its_link', () => {
+  const from = source.indexOf("document.addEventListener('click', function (event) {\n  var category");
+  assert.notEqual(from, -1, 'netdisco.js still answers a click on a category');
+  let listener;
+  new Function('document', source.slice(from, source.indexOf('\n});', from) + 4))(
+    { addEventListener: (name, fn) => { listener = fn; } });
+
+  const click = (detail, onCategory) => {
+    const done = { prevented: false, blurred: false };
+    const category = { blur: () => { done.blurred = true; } };
+    listener({ detail,
+      target: { closest: () => (onCategory ? category : null) },
+      preventDefault: () => { done.prevented = true; } });
+    return done;
+  };
+
+  assert.deepEqual(click(1, true), { prevented: true, blurred: true }, 'by pointer');
+  assert.deepEqual(click(0, true), { prevented: true, blurred: false }, 'by key');
+  assert.deepEqual(click(1, false), { prevented: false, blurred: false }, 'anything else');
+});
+
 // A submenu is held open by the pointer being inside the category, and the
 // submenu is a descendant of it, so the two boxes have to touch. Any gap is
 // dead space that drops the hover, and the slower the pointer the more surely

@@ -151,9 +151,24 @@ subtest 'pane_chrome__device_ports__resets_to_the_options_it_was_given' => sub {
 
     like $r->content,
       qr{<a id="nd_sidebar-reset-link" hx-swap-oob="true" href="/device\?tab=ports&amp;reset=on&amp;firstsearch=on&amp;q=switch1&amp;f=Gi0%2F1&amp;partial=on">\Q$RESET_ICON\E</a>},
-      'the four fields the Ports sidebar offers, in the order it renders them';
+      'the fields the Ports sidebar offers, in the order it renders them';
     unlike $r->content, qr/invert/,
       'an unchecked box is not submitted, so it is not carried into the reset';
+};
+
+# A filter that is only a number is a VLAN unless prefer says otherwise, so a
+# reset without it would swap the port named "24" for VLAN 24.
+subtest 'pane_chrome__device_ports_opened_on_a_port__resets_to_that_port' => sub {
+    my $r = dancer_response(GET =>
+      '/ajax/xt-chrome-device-ports?tab=ports&q=switch1&f=24&prefer=port');
+
+    like $r->content, qr{;q=switch1&amp;prefer=port&amp;f=24">},
+      'the reset still says that 24 is a port';
+
+    $r = dancer_response(GET =>
+      '/ajax/xt-chrome-device-ports?tab=ports&q=switch1&f=24&prefer=');
+    like $r->content, qr{;q=switch1&amp;prefer=&amp;f=24">},
+      'a typed filter submits an empty prefer, and the reset does not fill it in';
 };
 
 subtest 'pane_chrome__device_netmap__resets_to_the_device_alone' => sub {
