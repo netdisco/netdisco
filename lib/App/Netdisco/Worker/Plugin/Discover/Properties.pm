@@ -30,6 +30,10 @@ use Encode;
 # allowed difference between snmpEngineTime and sysUpTime, in TimeTicks
 use constant ENGINE_TIME_SKEW => 100 * 86400;
 
+# how far ifLastChange can be ahead of sysUpTime without a wrap, in TimeTicks,
+# as the two counters can start at different times
+use constant LASTCHANGE_SKEW => 100 * 180;
+
 register_worker({ phase => 'early', driver => 'snmp',
     title => 'basic device details (and creation)'}, sub {
   my ($job, $workerconf) = @_;
@@ -1148,12 +1152,11 @@ sub _is_placeholder_row {
   return (($descr // '') !~ m/\S/ and ($type // '') !~ m/\S/);
 }
 
-# without engine time, a port changed after sysUpTime is taken as one wrap;
-# allow three minutes skew during boot because the counters start apart
+# without engine time, a port changed after sysUpTime is taken as one wrap
 sub _lastchange_wrap_guess {
   my ($device, $dev_uptime, $i_lastchange, $interfaces, $entries) = @_;
   foreach my $entry (@$entries) {
-      next unless ($i_lastchange->{$entry} || 0) > ($dev_uptime + 18000);
+      next unless ($i_lastchange->{$entry} || 0) > ($dev_uptime + LASTCHANGE_SKEW);
       debug sprintf ' [%s] interfaces - device uptime wrapped (%s) - correcting',
         $device->ip, $interfaces->{$entry};
       return 1;
@@ -1164,6 +1167,10 @@ sub _lastchange_wrap_guess {
 sub _wrapped_lastchange {
   my ($lc, $dev_uptime, $wraps, $engine_trusted) = @_;
   return $lc unless $lc;
+
+  # changed just now, on a counter that is a little ahead
+  return $lc + $wraps * 2**32
+    if $lc > $dev_uptime and $lc <= $dev_uptime + LASTCHANGE_SKEW;
 
   if ($lc > $dev_uptime) {
       # RFC 2863 gives 0 for a change before the agent started

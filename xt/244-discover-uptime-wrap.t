@@ -273,6 +273,24 @@ subtest 'uptime_wrap__no_engine_time_lastchange_within_boot_skew__no_wrap_and_ke
   is stored_lastchange()->{Port1}, $uptime + 10000, 'last change kept';
 };
 
+subtest 'uptime_wrap__engine_agrees_lastchange_just_ahead__is_a_change_just_now' => sub {
+  foreach my $wraps (0, 1) {
+    my $uptime = 50000000;
+    my $ports = [
+      [ 1, 'Port1', 'ethernetCsmacd', $uptime + 356 ],
+      [ 2, 'Port2', 'ethernetCsmacd', $uptime + 18000 ],
+      [ 3, 'Port3', 'ethernetCsmacd', $uptime + 18001 ],
+    ];
+    my ($job, $device) = run_discover(uptime => $uptime,
+      engine => ($uptime + $wraps * $WRAP) / 100, ports => $ports);
+    is $device->uptime, $uptime + $wraps * $WRAP, "$wraps wraps: uptime";
+    my $lastchange = stored_lastchange();
+    is $lastchange->{Port1}, $uptime + 356 + $wraps * $WRAP, "$wraps wraps: seconds ahead is now, not at boot";
+    is $lastchange->{Port2}, $uptime + 18000 + $wraps * $WRAP, "$wraps wraps: three minutes ahead as well";
+    is $lastchange->{Port3}, ($wraps ? $uptime + 18001 : 0), "$wraps wraps: further ahead is before the last start of the counter";
+  }
+};
+
 subtest 'uptime_wrap__engine_time_disagrees__falls_back_to_lastchange_check' => sub {
   my $uptime = 50000000;
   my $ports = [
