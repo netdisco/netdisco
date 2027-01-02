@@ -261,13 +261,9 @@ sub _snmp_connect_generic {
             ($useclass ? 0 : 1) );
       # if successful, restore the default/user timeouts and return
       if ($info) {
-          my $class = ($useclass ? $classes[0] : $info->device_type) // $classes[0];
-          Module::Load::load $class;
-          return $class->new(
-            %snmp_args, Version => $ver,
-            ($info->offline ? (Cache => $info->cache) : ()),
-            _mk_info_commargs($comm),
-          );
+          my $snmp = _reconnect_in_class($info, $classes[0], $useclass,
+            %snmp_args, Version => $ver, _mk_info_commargs($comm));
+          return $snmp if $snmp;
       }
   }
 
@@ -288,13 +284,9 @@ sub _snmp_connect_generic {
 
           # if successful, restore the default/user timeouts and return
           if ($info) {
-              my $class = ($useclass ? $classes[0] : $info->device_type) // $classes[0];
-              Module::Load::load $class;
-              return $class->new(
-                %snmp_args, Version => $ver,
-                ($info->offline ? (Cache => $info->cache) : ()),
-                _mk_info_commargs($comm),
-              );
+              my $snmp = _reconnect_in_class($info, $classes[0], $useclass,
+                %snmp_args, Version => $ver, _mk_info_commargs($comm));
+              return $snmp if $snmp;
           }
       }
   }
@@ -326,6 +318,55 @@ sub _snmp_connect_generic {
   }
 
   return undef;
+}
+
+# the session to use after a fast attempt found the credentials that work. an
+# answer can be later than the fast timeout, and a class chosen without it is a
+# generic one, so what is missing is asked again with the normal timeout
+sub _reconnect_in_class {
+  my ($info, $known_class, $useclass, %snmp_args) = @_;
+  my $class = $known_class;
+
+  if (not $useclass) {
+      $class = ($info->offline or _has_class_facts($info))
+        ? ($info->device_type // $known_class)
+        : _class_at_normal_timeout($known_class, %snmp_args);
+      return undef unless $class;
+  }
+
+  Module::Load::load $class;
+  return $class->new(%snmp_args, ($info->offline ? (Cache => $info->cache) : ()));
+}
+
+# what SNMP::Info chooses a class from
+sub _has_class_facts {
+  my $info = shift;
+  return not scalar grep { not defined $info->$_ } qw/layers description id/;
+}
+
+# undef when the device did not answer, as any class would be a guess
+sub _class_at_normal_timeout {
+  my ($class, %snmp_args) = @_;
+
+  # a second look from the class found, as it can read these in its own way
+  foreach my $look (1, 2) {
+      Module::Load::load $class;
+      my $info = $class->new(%snmp_args) or return undef;
+
+      foreach my $fact (qw/layers description id/) {
+          $info->error; # clears it
+          next if defined $info->$fact or ($info->error // '') !~ m/timeout/i;
+          debug sprintf '[%s] no answer for %s, so no device class is chosen',
+            $snmp_args{DestHost}, $fact;
+          return undef;
+      }
+
+      my $found = $info->device_type or return undef;
+      return $found if $found eq $class;
+      $class = $found;
+  }
+
+  return $class;
 }
 
 sub _try_connect {
