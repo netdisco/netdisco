@@ -13,6 +13,7 @@ use Path::Class;
 use List::Util qw/pairkeys pairfirst/;
 use File::Slurper qw/read_lines write_text/;
 use App::Netdisco::Util::Permission 'acl_matches';
+use App::Netdisco::Util::DNS 'is_host_text';
 
 register_worker({ phase => 'main' }, sub {
   my ($job, $workerconf) = @_;
@@ -93,6 +94,11 @@ register_worker({ phase => 'main' }, sub {
       next;
     } elsif (scalar keys %$allowed_types and !exists($allowed_types->{$vendor})) {
       debug " skipping $d: $vendor doesn't exist in rancid's vendor list";
+      next;
+    }
+
+    if (not is_host_text($name)) {
+      warning " skipping $d: its name is not a host name or address";
       next;
     }
 
