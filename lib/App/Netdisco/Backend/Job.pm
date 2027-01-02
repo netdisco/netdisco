@@ -4,7 +4,7 @@ use Dancer qw/:moose :syntax !error !params/;
 use aliased 'App::Netdisco::Worker::Status';
 
 use App::Netdisco::Util::Configuration
-  qw/parse_params_to_config split_params_to_config/;
+  qw/parse_params_to_config split_params_to_config keep_device_text/;
 use App::Netdisco::Util::JobAction 'override_is_refused';
 use App::Netdisco::Util::ManagedConfig 'load_managed_config';
 use Hash::Util::FieldHash 'fieldhash';
@@ -97,6 +97,11 @@ sub apply_config_overrides {
   # anywhere later than here would overwrite the overrides applied below.
   load_managed_config();
 
+  # a port name, location or contact may have an = in it. Here, as every route
+  # to the queue ends here, and after the refusal above, which reads the job
+  # as it was sent.
+  $job->subaction( keep_device_text($job->action, $job->subaction) );
+
   foreach my $field (_override_fields($job->action)) {
       $job->$field( parse_params_to_config($job->$field) )
         if defined $job->$field;
@@ -108,10 +113,11 @@ sub apply_config_overrides {
 
 =head2 carries_config_overrides( \%spec )
 
-Class method. True when a job queued from C<%spec> would apply configuration
-overrides, as C<apply_config_overrides> reads them. Also true when one of the
-fields it reads holds a reference or a null character. Takes the same keys as
-C<jq_insert>, where C<extra> is an alias for C<subaction>.
+Class method. True when C<%spec> holds configuration overrides. It is read as
+it was sent, so pairs that C<keep_device_text> would keep as text count too.
+Also true when one of the fields C<apply_config_overrides> reads holds a
+reference or a null character. Takes the same keys as C<jq_insert>, where
+C<extra> is an alias for C<subaction>.
 
 =cut
 
