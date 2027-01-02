@@ -148,7 +148,7 @@ preformatted timestamps of the C<time_first> and C<time_last> fields.
 
 =item *
 
-A JOIN is performed on the Device table and the Device DNS column prefetched.
+A JOIN is performed on the Device table and the Device DNS and name columns prefetched.
 
 =back
 
@@ -159,7 +159,7 @@ sub node_sightings {
 
     return $row
       ->nodes({}, {
-        '+columns' => [qw/ device.dns /],
+        '+columns' => [qw/ device.dns device.name /],
         join => 'device',
       })
       ->search_rs({}, $search_attr)
