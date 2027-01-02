@@ -34,10 +34,10 @@ get '/ajax/content/report/portmultinodes' => require_login sub {
             '+columns' => [
                 { 'port'        => 'ports.port' },
                 { 'description' => 'ports.name' },
-                { 'mac_count'   => { count => 'nodes.mac' } },
+                { 'mac_count'   => { count => { distinct => 'nodes.mac' } } },
             ],
             group_by => [qw/me.ip me.dns me.name ports.port ports.name/],
-            having   => \[ 'count(nodes.mac) > ?', [ count => 1 ] ],
+            having   => \[ 'count(DISTINCT nodes.mac) > ?', [ count => 1 ] ],
             order_by => { -desc => [qw/count/] },
         }
     )->hri->all;

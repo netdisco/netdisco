@@ -17,19 +17,19 @@ register_report(
 
 get '/ajax/content/report/nodemultiips' => require_login sub {
     my @results = schema(vars->{'tenant'})->resultset('Node')->search(
-        {},
+        { -bool => 'me.active' },
         {   select     => [ 'mac', 'switch', 'port' ],
             join       => [qw/device ips manufacturer/],
             '+columns' => [
                 { 'dns'      => 'device.dns' },
                 { 'name'     => 'device.name' },
-                { 'ip_count' => { count => 'ips.ip' } },
+                { 'ip_count' => { count => { distinct => 'ips.ip' } } },
                 { 'vendor'   => 'manufacturer.company' }
             ],
             group_by => [
                 qw/ me.mac me.switch me.port device.dns device.name manufacturer.company/
             ],
-            having => \[ 'count(ips.ip) > ?', [ count => 1 ] ],
+            having => \[ 'count(DISTINCT ips.ip) > ?', [ count => 1 ] ],
             order_by => { -desc => [qw/count/] },
         }
     )->hri->all;
