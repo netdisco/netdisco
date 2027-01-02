@@ -209,6 +209,19 @@ subtest 'ports_write__normal_run__upserts_uniform_rows_with_ip_and_creation' => 
   is $by_port{'Gi0/2'}{slave_of}, 'Gi0/1', 'subinterface parent kept';
 };
 
+# 0 is false in Perl, and a device can have an interface of that name
+subtest 'ports_write__interface_called_0__is_stored_as_any_other' => sub {
+  local $stored = [];
+  run_discover(interfaces => { 1 => '0', 2 => '1', 3 => '0.5', 4 => '' },
+    agg_ports => { 2 => 1 }, i_subinterfaces => { 1 => [3] });
+  my %by_port = map {($_->{port} => $_)} @{ (port_upserts())[0][1] || [] };
+  is_deeply [ sort keys %by_port ], [ '0', '0.5', '1' ], 'an interface with no name is still left out';
+  is $by_port{'1'}{slave_of}, '0', 'it can have a LAG member';
+  is $by_port{'0'}{is_master}, 1, 'and is that LAG\'s master';
+  is $by_port{'0.5'}{slave_of}, '0', 'it can have a subinterface';
+  is $by_port{'0'}{has_subinterfaces}, 1, 'and is marked as having one';
+};
+
 subtest 'ports_write__port_gone__retires_it_vanished' => sub {
   local $stored = [ stored_port('Gi0/1'), stored_port('Gi0/9') ];
   run_discover(interfaces => { 1 => 'Gi0/1' });

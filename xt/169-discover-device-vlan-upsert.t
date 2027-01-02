@@ -132,7 +132,7 @@ sub run_vlans {
   local *App::Netdisco::Worker::Plugin::Discover::VLANs::warning
     = sub { push @warnings, @_ };
   local *App::Netdisco::DB::Result::Device::ports
-    = sub { return FakeRows->new(map { bless { port => $_ }, 'FakePort' } 'Gi1/1', 'Gi1/2') };
+    = sub { return FakeRows->new(map { bless { port => $_ }, 'FakePort' } 'Gi1/1', 'Gi1/2', '0') };
   local *App::Netdisco::DB::Result::Device::vlans
     = sub { return FakeRows->new(@$stored_rows) };
   local *App::Netdisco::DB::Result::Device::port_vlans = sub {
@@ -292,6 +292,12 @@ subtest 'port_vlans__any_one_table_unsupported__membership_still_seen' => sub {
     ok $removal && scalar @{ $removal->[2] },
       "$method unsupported: rows seen, so remove_unseen keeps the ports' VLANs";
   }
+};
+
+subtest 'port_vlans__port_called_0__has_its_vlans' => sub {
+  run_vlans(interfaces => { 1 => '0' });
+  my ($call) = pv_upserts();
+  is_deeply [ map { join ',', @{$_}{qw/port vlan/} } @{ $call->[1] || [] } ], [ '0,10', '0,30' ];
 };
 
 subtest 'port_vlans__native_to_tagged__old_key_removed' => sub {

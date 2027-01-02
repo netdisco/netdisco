@@ -74,6 +74,12 @@ subtest 'sanity_macs__lag_known_by_its_own_member_leads_to_a_device__is_an_uplin
   ok $ports->{'1:5'}->is_uplink, 'and the port is marked as an uplink';
 };
 
+subtest 'vlans_seen__member_of_a_lag_called_0__is_also_listed_under_it' => sub {
+  my $seen = $NODES->can('vlans_seen')->({ 10 => { '1' => { $macs[0] => 1 } } },
+    { '1' => FakePort->new(port => '1', slave_of => '0') });
+  is_deeply $seen, { map {($_ => { $macs[0] => { 10 => 1 } })} '0', '1' };
+};
+
 subtest 'sanity_macs__hosts_on_a_member_of_another_lag__move_to_its_master' => sub {
   $port_macs = {};
   foreach my $master ([ 'Po1', undef ], [ '1:5', '1:5' ]) {

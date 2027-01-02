@@ -87,7 +87,7 @@ sub _port_vlan_rows {
   # sorted, and the first entry for a port/vlan/native key wins: two interface
   # entries can carry one port name, and an upsert refuses a duplicate key
   foreach my $entry (sort @active_ports) {
-      my $port = $interfaces->{$entry} or next;
+      my $port = $interfaces->{$entry} // next;
 
       if (!defined $device_ports->{$port}) {
           debug sprintf ' [%s] vlans - local port %s already skipped, ignoring',

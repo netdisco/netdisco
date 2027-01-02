@@ -63,7 +63,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
   my $raw_speed = $snmp->i_speed_raw || {};
 
   foreach my $idx (keys %$raw_speed) {
-    my $port = $interfaces->{$idx} or next;
+    my $port = $interfaces->{$idx} // next;
     if (!defined $device_ports->{$port}) {
         debug sprintf ' [%s] properties/speed - local port %s already skipped, ignoring',
           $device->ip, $port;
@@ -76,7 +76,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
   my $err_cause = $snmp->i_err_disable_cause || {};
 
   foreach my $idx (keys %$err_cause) {
-    my $port = $interfaces->{$idx} or next;
+    my $port = $interfaces->{$idx} // next;
     if (!defined $device_ports->{$port}) {
         debug sprintf ' [%s] properties/errdis - local port %s already skipped, ignoring',
           $device->ip, $port;
@@ -89,7 +89,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
   my $faststart = $snmp->i_faststart_enabled || {};
 
   foreach my $idx (keys %$faststart) {
-    my $port = $interfaces->{$idx} or next;
+    my $port = $interfaces->{$idx} // next;
     if (!defined $device_ports->{$port}) {
         debug sprintf ' [%s] properties/faststart - local port %s already skipped, ignoring',
           $device->ip, $port;
@@ -110,7 +110,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
   my $rem_serial = $snmp->lldp_rem_serial || {};
 
   foreach my $idx (keys %$c_if) {
-    my $port = $interfaces->{ $c_if->{$idx} } or next;
+    my $port = $interfaces->{ $c_if->{$idx} } // next;
     if (!defined $device_ports->{$port}) {
         debug sprintf ' [%s] properties/lldpcap - local port %s already skipped, ignoring',
           $device->ip, $port;
@@ -207,7 +207,7 @@ register_worker({ phase => 'main', driver => 'snmp' }, sub {
 
   foreach my $idx (keys %$interfaces) {
     next unless defined $idx;
-    my $port = $interfaces->{$idx} or next;
+    my $port = $interfaces->{$idx} // next;
 
     if (!defined $device_ports->{$port}) {
         debug sprintf ' [%s] properties/ifindex - local port %s already skipped, ignoring',

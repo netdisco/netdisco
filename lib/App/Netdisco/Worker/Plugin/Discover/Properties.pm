@@ -835,7 +835,7 @@ register_worker({ phase => 'early', driver => 'snmp',
   PORT: foreach my $entry (keys %$interfaces) {
       my $port = $interfaces->{$entry};
 
-      if (not $port) {
+      if (not length($port // '')) { # a port can be named 0
           debug sprintf ' [%s] interfaces - ignoring %s (no port mapping)',
             $device->ip, $entry;
           next PORT;
@@ -875,7 +875,7 @@ register_worker({ phase => 'early', driver => 'snmp',
     my $port_map = {};
 
     map { push @{ $port_map->{ $_->port } }, $_ }
-        grep { $_->port }
+        grep { length($_->port // '') }
         $device->device_ips()->all;
 
     map { push @{ $port_map->{ $_->{port} } }, $_ }
@@ -994,9 +994,9 @@ register_worker({ phase => 'early', driver => 'snmp',
 
   # must do this after building %deviceports so that we can set is_master
   foreach my $sidx (keys %$agg_ports) {
-      my $slave  = $interfaces->{$sidx} or next;
+      my $slave  = $interfaces->{$sidx} // next;
       next unless defined $agg_ports->{$sidx}; # slave without a master?!
-      my $master = $interfaces->{ $agg_ports->{$sidx} } or next;
+      my $master = $interfaces->{ $agg_ports->{$sidx} } // next;
       next unless exists $deviceports{$slave} and exists $deviceports{$master};
 
       $deviceports{$slave}->{slave_of} = $master;
@@ -1005,7 +1005,7 @@ register_worker({ phase => 'early', driver => 'snmp',
 
   # also for VLAN subinterfaces
   foreach my $pidx (keys %$i_subs) {
-      my $parent = $interfaces->{$pidx} or next;
+      my $parent = $interfaces->{$pidx} // next;
       # parent without subinterfaces?
       next unless defined $i_subs->{$pidx}
        and ref [] eq ref $i_subs->{$pidx}
@@ -1014,7 +1014,7 @@ register_worker({ phase => 'early', driver => 'snmp',
 
       $deviceports{$parent}->{has_subinterfaces} = 'true';
       foreach my $sidx (@{ $i_subs->{$pidx} }) {
-          my $sub = $interfaces->{$sidx} or next;
+          my $sub = $interfaces->{$sidx} // next;
           next unless exists $deviceports{$sub};
           $deviceports{$sub}->{slave_of} = $parent;
       }

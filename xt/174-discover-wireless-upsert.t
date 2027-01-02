@@ -115,7 +115,7 @@ sub run_wireless {
   local *App::Netdisco::Worker::Plugin::Discover::Wireless::warning
     = sub { push @warnings, @_ };
   local *App::Netdisco::DB::Result::Device::ports
-    = sub { return FakeRows->new(map { bless { port => $_ }, 'FakePort' } 'wlan0', 'wlan1') };
+    = sub { return FakeRows->new(map { bless { port => $_ }, 'FakePort' } 'wlan0', 'wlan1', '0') };
   local *App::Netdisco::DB::Result::Device::ssids
     = sub { push @port_reads, 'ssids'; return FakeRows->new };
   local *App::Netdisco::DB::Result::Device::wireless_ports
@@ -174,6 +174,14 @@ subtest 'wireless__normal_run__upserts_both_tables_and_removes_unseen' => sub {
   is scalar @port_reads, 0, 'no delete and populate through relationships';
   is scalar @warnings, 0, 'no warning';
   like status_messages($job), qr/added 3 new SSIDs, added 2 new wireless channels/;
+};
+
+subtest 'wireless__port_called_0__has_its_ssids_and_channel' => sub {
+  run_wireless(interfaces => { 1 => '0' });
+  my ($ssids) = ssid_upserts();
+  my ($chans) = chan_upserts();
+  is_deeply [ map { "$_->{port} $_->{ssid}" } @{ $ssids->[1] || [] } ], [ '0 guest', '0 corp' ];
+  is_deeply [ map { "$_->{port} $_->{channel}" } @{ $chans->[1] || [] } ], ['0 6'];
 };
 
 subtest 'wireless__two_ifindexes_one_port__one_row_same_winner' => sub {
