@@ -28,6 +28,7 @@ class JobManager:
     userip: str = ''
     log: str = ''
     device_key: str = ''
+    backend: str = ''
     job_priority: str = ''
     is_cancelled: bool = False
     is_offline: bool = False
