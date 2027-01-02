@@ -93,6 +93,15 @@ SKIP: {
   is $location->subaction, 'Studio=A', 'scheduler__location_is_pairs__keeps_the_text';
 }
 
+# a list of devices queues every one of them, not only the last
+{
+  my @list = App::Netdisco::Backend::Role::Scheduler::job_specs('discover_studios',
+    { action => 'discover', device => ['192.0.2.0/30', '198.51.100.1', '203.0.113.1'] });
+  is_deeply [ map { $_->{device} } @list ],
+    ['192.0.2.1', '192.0.2.2', '198.51.100.1', '203.0.113.1'],
+    'schedulerAcl__entry_with_device_list__queues_every_device';
+}
+
 # the scheduler job as the poller runs it
 my $subaction = $coder->encode($carried);
 my $job = App::Netdisco::Backend::Job->new({

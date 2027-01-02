@@ -110,7 +110,7 @@ sub job_specs {
               push @hostlist, $target;
           }
           else {
-              @hostlist = map { (ref $_) ? $_->addr : undef }
+              push @hostlist, map { (ref $_) ? $_->addr : undef }
                 (defined $target ? ($net->hostenum) : (undef));
           }
       }
