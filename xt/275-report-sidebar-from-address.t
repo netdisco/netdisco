@@ -43,6 +43,32 @@ foreach my $report (sort keys %FIELDS) {
     };
 }
 
+# A custom report's option may have a default, which is for an address that does
+# not name the option. One that was cleared is in the address with no value, and
+# the default came back in its place on a reload, as it did in place of a 0.
+sub custom_option {
+    my ($config, %params) = @_;
+    my $html = sidebar('generic_report', { params => \%params,
+      report => { rconfig => { bind_params => [ { param => 'since', %$config } ] } } });
+    my ($value) = $html =~ m{<input[^>]*\bname="since" value="([^"]*)"}s;
+    return $value;
+}
+
+subtest 'customreport__option_with_a_default__has_it_only_until_the_form_is_sent' => sub {
+    my $config = { default => '2 months' };
+    is custom_option($config), '2 months', 'not in the address';
+    is custom_option($config, other => 'x'), '2 months', 'nor in one that names another option';
+    is custom_option($config, since => ''), '', 'cleared';
+    is custom_option($config, since => '1 "day" <b>'), '1 &quot;day&quot; &lt;b&gt;', 'changed';
+    is custom_option({ default => 1, type => 'number' }, since => 0), '0', 'set to 0';
+};
+
+subtest 'customreport__option_with_no_default__is_empty_until_set' => sub {
+    is custom_option({}), '', 'not in the address';
+    is custom_option({}, since => ''), '', 'cleared';
+    is custom_option({}, since => '1 day'), '1 day', 'changed';
+};
+
 # Remote Type is a text field and a list under one name, so the address holds
 # one value or several, and the text field sends an empty one when unused.
 sub remote_type {
